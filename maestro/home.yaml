@@ -8,24 +8,21 @@ appId: com.yaz.store.debug
     visible: "Update all.*"
     timeout: 60000
 - assertVisible: "Updates"
-- assertVisible: "0.3.6 → 0.3.7.*"
 - assertVisible: "Installed"
 - assertVisible: "Available"
-- assertVisible: "YAZ"
 - assertVisible: "Install"
-# The app page of an app not installed.
+# The app page of an app not installed: no package name, Source code among its actions.
 - tapOn: "Dialer"
-- assertVisible: "com.yaz.dialer"
+- assertNotVisible: "com.yaz.dialer"
 - scrollUntilVisible:
     element: "Source code"
-- tapOn: "Back"
+- back
 - assertVisible: "Updates"
-# Settings.
+# Settings, from the dock.
 - tapOn: "Settings"
 - assertVisible: "Check in the background"
-- assertVisible: "Only on Wi-Fi"
 - assertVisible: "Theme"
-- tapOn: "Only on Wi-Fi"
-- tapOn: "Only on Wi-Fi"
-- tapOn: "Back"
+- scrollUntilVisible:
+    element: "Thanks"
+- tapOn: "Apps"
 - assertVisible: "Update all.*"

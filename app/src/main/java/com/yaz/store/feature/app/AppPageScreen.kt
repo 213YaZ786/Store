@@ -6,14 +6,26 @@ package com.yaz.store.feature.app
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yaz.store.R
 import com.yaz.store.data.catalog.IconStore
+import com.yaz.store.data.catalog.RepoFiles
+import com.yaz.store.data.catalog.phoneLocaleTags
+import com.yaz.store.data.net.ReleaseNet
+import com.yaz.store.ui.component.LoadingMark
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.yaz.store.data.settings.SettingsStore
 import com.yaz.store.feature.home.CardActions
 import com.yaz.store.feature.home.ConfirmWhileInFront
@@ -37,7 +49,18 @@ fun AppPageScreen(model: HomeViewModel, packageName: String, onBack: () -> Unit)
     ConfirmWhileInFront(state.jobs)
     LaunchedEffect(status?.entry?.detailsKey) { status?.let { model.ensureDetails(it.entry) } }
     LaunchedEffect(status == null && state.loaded) { if (status == null && state.loaded) onBack() }
-    if (status == null) return
+    // The release's What's new, read off the main thread from the repo at its tag (ReleaseNotes), null while it comes or when absent.
+    val net: ReleaseNet = koinInject()
+    val notes = remember(net) { ReleaseNotes(RepoFiles(ReleaseNotes.folder(context.cacheDir), net::getIfChanged)) }
+    val whatsNew by produceState<String?>(null, status?.entry?.repo, status?.entry?.tag, status?.entry?.versionCode) {
+        val entry = status?.entry ?: return@produceState
+        value = withContext(Dispatchers.IO) { runCatching { notes.description(entry.repo, entry.tag, entry.versionCode, phoneLocaleTags()) }.getOrNull() }
+    }
+    // While the status is not read yet: the mark, centred, as Home's first load.
+    if (status == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingMark(size = 56.dp) }
+        return
+    }
     val actions = remember(model) {
         CardActions(
             onPrimary = { if (model.install(it)) afterTap() },
@@ -54,7 +77,7 @@ fun AppPageScreen(model: HomeViewModel, packageName: String, onBack: () -> Unit)
             job = HomeModel.jobOf(status, state.jobs),
             details = state.details[status.entry.detailsKey],
             actions = actions,
-            onBack = onBack,
+            whatsNew = whatsNew,
             onUninstall = { uninstall(context, it) },
             onSource = { openSource(context, it) },
             seen = model.popped

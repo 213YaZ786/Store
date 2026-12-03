@@ -2,8 +2,10 @@ package com.yaz.store.feature.home
 
 // Home: the Updates zone when some app waits, then Installed and Available. Sources:
 // - the frame and its floating glass panes are Files' (YAZ/Files at HEAD, feature/browse/BrowseScreen.kt): FloatingFrame with FloatingTop,
-//   the content running under them, and its PullToRefreshBox with the PullIndicator (Material 3,
-//   https://developer.android.com/develop/ui/compose/components/pull-to-refresh);
+//   the content running under them; the pull to refresh is the readers' PullRevealBox (ui/component/PullIndicator.kt), on the list and
+//   on the empty and failed states; Settings is the dock's other place (navigation/StoreApp.kt), not a corner action;
+// - a failure is one message per state, as Frontr's ErrorPanel on EmptyZone (a title, Try again): no list, the title centred with
+//   Try again; a cached list, the same title as one centred line above it with a round Try again; no banner item, no second sentence;
 // - the lists: GrapheneOS' App Store (MIT, https://github.com/GrapheneOS/AppStore, app/src/main/java/app/grapheneos/apps/ui/MainScreen.kt)
 //   lists every app with one state button; Google Play's updates zone sits on top (HomeUpdates.kt); two columns side by side from the
 //   expanded width class (this app's navigation/WindowWidth.kt, Material's window size classes,
@@ -36,10 +38,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ShapeDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -72,23 +73,21 @@ import com.yaz.store.data.settings.SettingsStore
 import com.yaz.store.feature.app.appDetailsIntent
 import com.yaz.store.feature.eggs.StoreEgg
 import com.yaz.store.navigation.WidthClass
-import com.yaz.store.ui.component.BannerAction
+import com.yaz.store.ui.component.BoldIconButton
 import com.yaz.store.ui.component.EmptyZone
-import com.yaz.store.ui.component.FloatingAction
 import com.yaz.store.ui.component.FloatingFrame
 import com.yaz.store.ui.component.FloatingTop
 import com.yaz.store.ui.component.LoadingMark
-import com.yaz.store.ui.component.PullIndicator
-import com.yaz.store.ui.component.QuietButton
-import com.yaz.store.ui.component.ScreenBanner
-import com.yaz.store.ui.component.ZoneSurface
+import com.yaz.store.ui.component.LocalDockPadding
+import com.yaz.store.ui.component.PageGutter
+import com.yaz.store.ui.component.PullRevealBox
 import com.yaz.store.ui.component.navigationBarBottom
 import com.yaz.store.ui.component.rememberRefreshHaptics
 import com.yaz.store.ui.icon.AppIcons
 import org.koin.compose.koinInject
 
 @Composable
-fun HomeScreen(model: HomeViewModel, onSettings: () -> Unit, onPage: (String) -> Unit) {
+fun HomeScreen(model: HomeViewModel, onPage: (String) -> Unit) {
     val settings: SettingsStore = koinInject()
     val icons: IconStore = koinInject()
     val context = LocalContext.current
@@ -107,7 +106,6 @@ fun HomeScreen(model: HomeViewModel, onSettings: () -> Unit, onPage: (String) ->
             onCancelAll = model::cancelAll,
             onOpen = { openApp(context, it) },
             onPage = { onPage(it.entry.packageName) },
-            onSettings = onSettings,
             seen = model.popped
         )
     }
@@ -175,7 +173,6 @@ fun HomeContent(
     onCancelAll: () -> Unit = {},
     onOpen: (AppStatus) -> Unit = {},
     onPage: (AppStatus) -> Unit = {},
-    onSettings: () -> Unit = {},
     seen: MutableSet<String> = remember { mutableSetOf() }
 ) {
     val context = LocalContext.current
@@ -200,17 +197,19 @@ fun HomeContent(
         HomeSection.AVAILABLE -> stringResource(R.string.available_title)
         HomeSection.NONE -> null
     }
+    // The list's bottom room clears the dock floating over it (Frontr's LocalDockPadding: the dock and the navigation bar), else the
+    // navigation bar alone (a test draws Home without the dock).
+    val bottom = maxOf(LocalDockPadding.current, navigationBarBottom())
     FloatingFrame(
-        bottom = navigationBarBottom(),
+        bottom = bottom,
         scroll = homeList,
         top = {
             // Home's top line is the shared FloatingTop (ui/component/FloatingPane.kt, Files' BrowseScreen.kt frame): the first
-            // section's title centred between two fixed action slots, Settings at the end. No "Store" above it and no state mark:
-            // the iOS App Store's account page leads with "Updates", Google Play's "Manage apps & device" opens on its updates,
-            // GrapheneOS' AppStore has a plain toolbar title. The title is HomeTitle (the easter egg's taps) in the centre slot.
+            // section's title centred, nothing in the corners (Settings is the dock's other place, navigation/StoreApp.kt). No "Store"
+            // above it and no state mark: the iOS App Store's account page leads with "Updates", Google Play's "Manage apps & device"
+            // opens on its updates, GrapheneOS' AppStore has a plain toolbar title. The title is HomeTitle (the easter egg's taps).
             FloatingTop(
                 title = null,
-                trailing = { FloatingAction(AppIcons.Settings, stringResource(R.string.settings), onSettings) },
                 center = firstTitle?.let { text -> { HomeTitle(text) { point -> egg = point } } }
             )
         },
@@ -218,30 +217,45 @@ fun HomeContent(
     ) { padding ->
         when {
             empty && !state.loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingMark(size = 56.dp) }
-            empty -> Box(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()), contentAlignment = Alignment.Center) {
-                EmptyZone(
-                    title = if (error != null) errorTitle(context, error) else stringResource(R.string.empty_title),
-                    message = if (error != null) errorDetail(context, error, state.listCached).orEmpty() else stringResource(R.string.empty_none),
-                    actionLabel = stringResource(R.string.retry),
-                    onAction = onRetry
-                )
-            }
-            else -> PullToRefreshBox(
+            // Pull works here too, so an empty or failed list is no dead end (Frontr's TimelineScreen, its failed state in a
+            // PullRevealBox): a list, because the pull gesture needs something scrollable.
+            empty -> PullRevealBox(
                 isRefreshing = state.loading,
                 onRefresh = {
                     askedRefresh()
                     onRetry()
                 },
                 modifier = Modifier.fillMaxSize(),
-                state = pull,
-                // Under the floating panes, where the list starts, not behind them.
-                indicator = {
-                    PullIndicator(
-                        state = pull,
-                        isRefreshing = state.loading,
-                        modifier = Modifier.align(Alignment.TopCenter).padding(top = padding.calculateTopPadding())
-                    )
+                state = pull
+            ) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())
+                ) {
+                    item(key = "nothing") {
+                        Box(Modifier.fillParentMaxHeight().fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            // One message per state, as Frontr's ErrorPanel (EmptyZone, a title, no icon, Try again): the failure's title,
+                            // or "No apps yet"; no second line.
+                            EmptyZone(
+                                title = if (error != null) errorTitle(context, error) else stringResource(R.string.empty_title),
+                                message = "",
+                                icon = null,
+                                actionLabel = stringResource(R.string.retry),
+                                onAction = onRetry
+                            )
+                        }
+                    }
                 }
+            }
+            // The list pulled down uncovers the mark under the status bar, over the list's start.
+            else -> PullRevealBox(
+                isRefreshing = state.loading,
+                onRefresh = {
+                    askedRefresh()
+                    onRetry()
+                },
+                modifier = Modifier.fillMaxSize(),
+                state = pull
             ) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                     Box(Modifier.widthIn(max = 1100.dp).fillMaxSize()) {
@@ -291,43 +305,51 @@ private fun HomeList(
     val updates = HomeModel.updates(state.apps)
     val installed = HomeModel.installed(state.apps)
     val available = HomeModel.available(state.apps)
-    // The banner and every zone keep 12 dp of their own on the side (ScreenBanner), the lists the same.
-    val side = Modifier.padding(horizontal = 12.dp)
+    // One side inset down the whole page, the kit's PageGutter.
+    val side = Modifier.padding(horizontal = PageGutter)
+    val retry = stringResource(R.string.retry)
     LazyColumn(
         state = scrollState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 16.dp),
+        contentPadding = PaddingValues(top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Each item moves on LazyColumn's own placement animation when another comes or goes (LazyItemScope.animateItem), so nothing jumps.
         if (error != null) {
             item("error") {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    ScreenBanner(
-                        title = errorTitle(context, error),
-                        trailing = { BannerAction(AppIcons.Refresh, stringResource(R.string.retry), onRetry) }
+                // A failure over a cached list: the list stays, and above it ONE centred line, the title Frontr's ErrorPanel shows, with a
+                // round Try again (the kit's BoldIconButton); no second sentence, no time, no banner.
+                Row(
+                    side.animateItem().fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        errorTitle(context, error),
+                        style = MaterialTheme.typography.titleMedium,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
-                    errorDetail(context, error, state.listCached)?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = side)
-                    }
+                    BoldIconButton(onClick = onRetry) { Icon(AppIcons.Refresh, contentDescription = retry) }
                 }
             }
         }
-        items(orphans, key = { "job-${it.serial}" }) { OrphanRow(it, actions.onCancel, side) }
+        items(orphans, key = { "job-${it.serial}" }) { OrphanRow(it, actions.onCancel, side.animateItem()) }
         if (updates.isNotEmpty()) {
             item("updates") {
-                UpdatesZone(updates, state.jobs, state.details, actions, onUpdateAll, onCancelAll, seen, side, showTitle = first != HomeSection.UPDATES)
+                UpdatesZone(updates, state.jobs, state.details, actions, onUpdateAll, onCancelAll, seen, side.animateItem(), showTitle = first != HomeSection.UPDATES)
             }
         }
         item("lists") {
             val both = installed.isNotEmpty() && available.isNotEmpty()
             if (wide && both) {
-                Row(side.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(side.animateItem().fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     // Both columns have their title, centred, so both lists start at the same height.
                     AppList(R.string.installed_title, installed, state.jobs, actions, seen, state.details, Modifier.weight(1f))
                     AppList(R.string.available_title, available, state.jobs, actions, seen, state.details, Modifier.weight(1f))
                 }
             } else {
-                Column(side.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                Column(side.animateItem().fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     if (installed.isNotEmpty()) {
                         AppList(R.string.installed_title, installed, state.jobs, actions, seen, state.details, showTitle = first != HomeSection.INSTALLED)
                     }
@@ -340,17 +362,21 @@ private fun HomeList(
     }
 }
 
-// The row of a queue entry with no app in the list: its name, package and step, and Cancel while it runs.
+// The row of a queue entry with no app in the list, drawn as a row of the list on no zone (it opens nothing): its name, its step,
+// the progress and Cancel while it runs; no package name.
 @Composable
 private fun OrphanRow(job: InstallJob, onCancel: (String) -> Unit, modifier: Modifier) {
-    ZoneSurface(modifier = modifier.fillMaxWidth(), shape = ShapeDefaults.ExtraLarge) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(job.entry.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(job.entry.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            // Progress is the bar line only (the step is its TalkBack description), so the step is written here as before.
-            Text(jobText(LocalContext.current, job), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-            if (job.step.active) Progress(job)
-            if (job.step.active) QuietButton(onClick = { onCancel(job.entry.packageName) }, modifier = Modifier.fillMaxWidth(), shape = ShapeDefaults.Large) { Text(stringResource(R.string.cancel)) }
+    Column(modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(job.entry.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        // Progress is the bar line only (the step is its TalkBack description), so the step is written here.
+        Text(
+            jobText(LocalContext.current, job),
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (job.step == JobStep.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (job.step.active) {
+            Progress(job)
+            CancelButton(job.entry.packageName, onCancel, Modifier.align(Alignment.End))
         }
     }
 }

@@ -5,6 +5,7 @@ package com.yaz.store.feature.home
 // each list alphabetical with no family headings (GrapheneOS' App Store lists every app in one list; Kotlin's sortedWith,
 // https://kotlinlang.org/api/core/kotlin-stdlib/kotlin.collections/sorted-with.html) and the state button of a card. Android's names of
 // the API levels are Build.VERSION_CODES' (https://developer.android.com/reference/android/os/Build.VERSION_CODES).
+import android.content.Context
 import androidx.annotation.StringRes
 import com.yaz.store.R
 import com.yaz.store.data.catalog.AppState
@@ -21,8 +22,13 @@ val StoreEntry.detailsKey: String get() = "$repo/$tag"
 
 object HomeModel {
 
-    /** The apps found on this phone, and the ones that are not. A foreign copy is installed, left alone. */
-    fun installed(apps: List<AppStatus>): List<AppStatus> = apps.filter { it.installed != null }
+    /**
+     * The apps found on this phone without an update, and the ones that are not installed. A foreign copy is installed, left alone.
+     * An app with an update is a row of the Updates zone only ([updates]): F-Droid's My apps keeps its updatable apps and its
+     * installed apps in separate lists, each app listed once.
+     * https://gitlab.com/fdroid/fdroidclient/-/blob/master/app/src/main/kotlin/org/fdroid/ui/apps/MyAppsList.kt#MyAppsList
+     */
+    fun installed(apps: List<AppStatus>): List<AppStatus> = apps.filter { it.installed != null && it.state != AppState.UPDATE }
 
     fun available(apps: List<AppStatus>): List<AppStatus> = apps.filter { it.installed == null }
 
@@ -77,8 +83,8 @@ object HomeModel {
         AppState.NO_APK -> Action.Disabled(R.string.reason_no_apk)
     }
 
-    /** The Android version a release needs, as people name it: 31 is 12, 36 is 16; an unknown level is "API n". */
-    fun androidName(sdk: Int): String = when (sdk) {
+    /** The Android version a release needs, as people name it: 31 is 12, 36 is 16; an unknown level is strings.xml's "API n". */
+    fun androidName(context: Context, sdk: Int): String = when (sdk) {
         31 -> "12"
         32 -> "12L"
         33 -> "13"
@@ -86,7 +92,7 @@ object HomeModel {
         35 -> "15"
         36 -> "16"
         37 -> "17"
-        else -> "API $sdk"
+        else -> context.getString(R.string.android_api, sdk)
     }
 
     /** The entry of the queue that is working on [status]'s app, if any. */

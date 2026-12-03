@@ -273,7 +273,7 @@ private fun GlassSwitchBody(
             contentAlignment = Alignment.Center
         ) {
             // The track: a glass capsule; on, washed with the accent as ZoneSurface(accent = true) does;
-            // off, Material's 2 dp outline in outline as a soft rim (Switch.kt: border(TrackOutlineWidth, borderColor)).
+            // off, Material's own 2 dp track outline (Switch.kt: border(TrackOutlineWidth, borderColor)).
             Box(
                 Modifier
                     .size(SwitchWidth, SwitchHeight)

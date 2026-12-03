@@ -138,13 +138,16 @@ fun GlassSlider(
 ) {
     val look = LocalGlass.current
     if (look == null) {
+        // The value overload, deprecated in Material 3 1.5, as its own body: a remembered SliderState fed the value.
+        // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Slider.kt#L203-L236
+        // not ported: its colors, interactionSource, thumb and track arguments (Material's defaults, the same as theirs)
+        val state = remember(steps, valueRange) { androidx.compose.material3.SliderState(value, steps, valueRange) }
+        state.value = value
         Slider(
-            value = value,
+            state = state,
             onValueChange = onValueChange,
             modifier = modifier,
             enabled = enabled,
-            valueRange = valueRange,
-            steps = steps,
             onValueChangeFinished = onValueChangeFinished
         )
         return

@@ -11,14 +11,17 @@ plugins {
 
 android {
     namespace = "com.yaz.store"
-    compileSdk = 37
+    // Compose 1.13 and Material 3 1.5 need API 37.1 or newer: AGP 9's compileSdk spec with its minor level.
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "com.yaz.store"
         minSdk = 31
         targetSdk = 37
-        versionCode = 16
-        versionName = "0.1.15"
+        versionCode = 17
+        versionName = "0.1.16"
     }
 
     signingConfigs {

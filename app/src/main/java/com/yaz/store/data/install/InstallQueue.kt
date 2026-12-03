@@ -23,6 +23,7 @@ package com.yaz.store.data.install
 // - An update whose app vanished meanwhile is cancelled before its session (cancelIfPackageVanished below), and a phone that turned installs off
 //   stops the entry (throwIfAppInstallationNotAllowed), both of GrapheneOS' InstallTask.run.
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import com.yaz.store.core.apk.ApkInfo
 import com.yaz.store.core.install.InstallFailure
 import com.yaz.store.core.install.InstallOrigin
@@ -234,18 +235,23 @@ class InstallQueue(
             // The session is abandoned by run itself, only if this entry held the install turn.
             throw e
         } catch (e: PackageInstallerError) {
-            end = { it.copy(step = JobStep.FAILED, why = e.why, detail = e.statusMessage, confirm = null) }
+            end = { it.copy(step = JobStep.FAILED, why = e.why, detail = e.message, confirm = null) }
         } catch (e: Refused) {
-            end = { it.copy(step = JobStep.FAILED, why = e.why, confirm = null) }
+            // The check's own words go to the details; a file that is not the release's (its sum missing or another) says so in one line.
+            // Any other check's sentences go to the details too, the row keeps the default plain line.
+            val why = if (e.why == StoreChecks.SUM_MISSING || e.why == StoreChecks.SUM_WRONG) NOT_THE_RELEASES else FAILED_DEFAULT
+            end = { it.copy(step = JobStep.FAILED, why = why, detail = e.why.takeIf { it != why }, confirm = null) }
         } catch (e: UserRestrictionException) {
-            end = { it.copy(step = JobStep.FAILED, why = e.message ?: "The installation could not be done.", confirm = null) }
+            // Never an exception's message as the line: the default plain line, the exception's text only in the copied details.
+            end = { it.copy(step = JobStep.FAILED, why = FAILED_DEFAULT, detail = e.message, confirm = null) }
         } catch (e: NetError) {
             // A lost network or Settings' "Only on Wi-Fi" keeps what was read; every other end deletes it.
             keep = e.kind == NetError.Kind.OFFLINE || e.kind == NetError.Kind.METERED || e.kind == NetError.Kind.ROAMING
-            end = { it.copy(step = JobStep.FAILED, why = netWords(e), confirm = null) }
+            val cut = e.kind == NetError.Kind.OFFLINE && file.isFile && file.length() > 0
+            end = { it.copy(step = JobStep.FAILED, why = if (cut) DOWNLOAD_CUT else netWords(e), detail = e.toString(), confirm = null) }
         } catch (e: Exception) {
             // Whatever else goes wrong on this entry (a full disk, a refused service) must not stop the others.
-            end = { it.copy(step = JobStep.FAILED, why = "The installation could not be done.", confirm = null) }
+            end = { it.copy(step = JobStep.FAILED, why = FAILED_DEFAULT, detail = e.toString(), confirm = null) }
         } finally {
             if (keep && file.isFile && file.length() > 0) partial[name] = holds else file.delete()
         }
@@ -301,7 +307,18 @@ class InstallQueue(
             }
             when (result) {
                 is InstallState.Done -> Unit
-                is InstallState.Failed -> throw PackageInstallerError(failureWords(result.failure), statusMessage = result.failure.detail)
+                is InstallState.Failed -> {
+                    val pie = result.failure
+                    // PkgInstallerStatusReceiver.onReceive: `if (coarseStatus == STATUS_FAILURE_ABORTED) return`, no dialog and no notification.
+                    // The person's own No ends the entry as a cancel does.
+                    if (coarseStatus(pie) == PackageInstaller.STATUS_FAILURE_ABORTED) throw CancellationException()
+                    val message = listOfNotNull(pie.message, pie.detail?.takeIf { it.isNotBlank() }).distinct().joinToString("\n")
+                    // The rest: the kit's own line, or the default when that line names Android's code (no code in a failure, point 1).
+                    val code = pie.code
+                    // The kit's line without its final period (no user-facing line ends with one).
+                    val kitLine = pie.message.takeUnless { it.isBlank() || (code != null && it.contains(code)) }?.removeSuffix(".") ?: FAILED_DEFAULT
+                    throw PackageInstallerError(uiErrorMessage(pie) ?: kitLine, message)
+                }
                 else -> throw Refused("The installation did not finish.")
             }
         }
@@ -320,21 +337,64 @@ class InstallQueue(
         }
     }
 
-    private fun failureWords(failure: InstallFailure): String = failure.message
+    // https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/core/Errors.kt#InstallError
+    // The source's uiErrorMessage: the coarse STATUS_FAILURE_CONFLICT, the legacy INSTALL_FAILED_VERSION_DOWNGRADE and INSTALL_FAILED_INSUFFICIENT_STORAGE,
+    // each its plain line (strings.xml installer_error_*), else null. Store adds the coarse STORAGE and BLOCKED, which its own installer meets.
+    // not ported: titleResource, msgPrefix (the dialog's title says "<App> was not installed"), message and the details prefix (Copy adds them, ErrorDetails.kt).
+    // not ported: pkgInstallerError (the kit's InstallFailure is the error here, given as `pie`).
+    private fun uiErrorMessage(pie: InstallFailure): String? {
+        val coarseStatus = coarseStatus(pie)
+        // the source's legacy pie.status: the kit's InstallFailure.code, the INSTALL_FAILED_* name Android gave
+        val status = pie.code
+        val res = if (coarseStatus == PackageInstaller.STATUS_FAILURE_CONFLICT) {
+            installer_error_conflict
+        } else if (status == "INSTALL_FAILED_VERSION_DOWNGRADE") {
+            installer_error_version_downgrade
+        } else if (status == "INSTALL_FAILED_INSUFFICIENT_STORAGE" || coarseStatus == PackageInstaller.STATUS_FAILURE_STORAGE) {
+            installer_error_insufficient_storage
+        } else if (coarseStatus == PackageInstaller.STATUS_FAILURE_BLOCKED) {
+            installer_error_blocked
+        } else {
+            return null
+        }
+        return res
+    }
+
+    // https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/core/PkgInstallerStatusReceiver.kt#onReceive
+    // The source's `coarseStatus = extras.getNumber<Int>(PackageInstaller.EXTRA_STATUS)` and its status and message beside it. The install kit hands over
+    // an InstallFailure, not the extras: its status is EXTRA_STATUS (or the kit's own SESSION_*), its code the legacy INSTALL_FAILED_* name
+    // (Modules shared/install, core/install/InstallMessages.kt, failure); a failure without a status counts as STATUS_FAILURE.
+    // not ported: the request, sessionId, STATUS_PENDING_USER_ACTION and STATUS_SUCCESS branches, the completion channel, the notifications and the
+    // ErrorDialog's pending action (the install kit's Installer and InstallNotices hold them).
+    private fun coarseStatus(pie: InstallFailure): Int {
+        return pie.status ?: PackageInstaller.STATUS_FAILURE
+    }
 
     // https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/core/PkgInstallerStatusReceiver.kt#PackageInstallerError
-    // The source's PackageInstallerError(request, status, message, coarseStatus): the status in plain words and `message`, the EXTRA_STATUS_MESSAGE of the system.
-    // not ported: request, status, coarseStatus (the queue knows its entry; the kit turns the status codes into [why]) and Parcelable (the error never leaves the process).
-    // [statusMessage] is the install kit's InstallFailure.detail (Modules shared/install, core/install/InstallMessages.kt): the system's text, cleaned, null when none.
-    private class PackageInstallerError(val why: String, val statusMessage: String?) : Exception(why)
+    // The source's PackageInstallerError(request, status, message, coarseStatus): the status in plain words and `message`, the technical text Copy copies:
+    // the kit's line and its InstallFailure.detail (Modules shared/install, core/install/InstallMessages.kt), the system's text, cleaned.
+    // not ported: request, status, coarseStatus (the queue knows its entry; [why] is already the plain line) and Parcelable (the error never leaves the process).
+    private class PackageInstallerError(val why: String, override val message: String) : Exception(why)
 
+    private companion object {
+        // GrapheneOS' strings.xml installer_error_conflict, installer_error_version_downgrade, installer_error_insufficient_storage, each a line of its own.
+        const val installer_error_conflict = "It conflicts with another app"
+        const val installer_error_version_downgrade = "A newer version is already installed"
+        const val installer_error_insufficient_storage = "Not enough storage space"
+        const val installer_error_blocked = "Android blocked the install"
+        const val DOWNLOAD_CUT = "The download was cut"
+        const val NOT_THE_RELEASES = "The file was not the release's"
+        const val FAILED_DEFAULT = "The installation could not be done"
+    }
+
+    // One plain line each, no final period, the words of Home's own messages (strings.xml error_offline, error_not_answering).
     private fun netWords(e: NetError): String = when (e.kind) {
-        NetError.Kind.OFFLINE -> "No connection."
-        NetError.Kind.RATE_LIMITED -> "GitHub's limit is reached. Try again later."
-        NetError.Kind.NOT_FOUND -> "The release has no such file."
-        NetError.Kind.REFUSED -> "GitHub's answer was refused."
+        NetError.Kind.OFFLINE -> "You are offline"
+        NetError.Kind.RATE_LIMITED -> "GitHub is not answering"
+        NetError.Kind.NOT_FOUND -> "The release has no such file"
+        NetError.Kind.REFUSED -> "GitHub is not answering"
         // Settings' "Only on Wi-Fi", checked by StoreBackend.download (https://developer.android.com/training/basics/network-ops/managing).
-        NetError.Kind.METERED -> "Waiting for Wi-Fi."
+        NetError.Kind.METERED -> "Waiting for Wi-Fi"
         NetError.Kind.ROAMING -> "Waiting for a network that is not roaming"
     }
 }

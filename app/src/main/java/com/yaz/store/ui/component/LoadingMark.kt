@@ -1,67 +1,109 @@
 package com.yaz.store.ui.component
 
-// Ported from Files (YAZ/Files at HEAD, ui/component/LoadingMark.kt), itself from Calculator (https://github.com/213YaZ786/Calculator, ui/component/LoadingMark.kt):
-// same signature and the same infinite clock, drawing the placeholder icon's storefront (Material Symbols "storefront", rounded,
-// Apache License 2.0, https://github.com/google/material-design-icons, symbols/android/storefront; the path is that of
-// marella/material-symbols svg/400/rounded/storefront-fill.svg, on a grid running from y -960 to 0) instead of Files' folder.
+// Ported from Files (YAZ/Files at HEAD, ui/component/LoadingMark.kt): the same signature, drawing the placeholder icon's storefront (Material
+// Symbols "storefront", rounded, Apache License 2.0, https://github.com/google/material-design-icons, symbols/android/storefront; the path is
+// that of marella/material-symbols svg/400/rounded/storefront-fill.svg, on a grid running from y -960 to 0) instead of Files' folder.
+// Its clock is the readers' (Frontr's ui/component/LoadingMark.kt, LoadingMark, lines 85 to 104): one Animatable that a frame loop
+// advances only while running, a pull's progress gliding the same clock, read only while drawing; nothing animates at rest.
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.yaz.store.R
+import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.PI
+import kotlin.math.asin
 import kotlin.math.sin
 
 /**
- * Store's loading mark, the launcher icon in motion: the storefront breathes
- * while [running], and rests otherwise. [progress] is not drawn.
+ * Store's loading mark, the launcher icon in motion: the storefront breathes while [running], and rests otherwise.
+ * [progress] from 0 to 1 swells it as far as a gesture has gone.
  */
-// Files' LoadingMark.
 @Composable
 fun LoadingMark(
     modifier: Modifier = Modifier,
     size: Dp = 32.dp,
     running: Boolean = true,
-    @Suppress("UNUSED_PARAMETER") progress: Float = 0f
-) {
-    // The launcher icon's own tone (ic_launcher_glyph), so the mark is the icon by day and by night.
-    val tone = colorResource(R.color.ic_launcher_glyph)
-    val store = remember { PathParser().parsePathString(STOREFRONT).toPath() }
-    val transition = rememberInfiniteTransition(label = "store")
-    val clock by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(LOOP_MILLIS, easing = LinearEasing), RepeatMode.Restart),
-        label = "clock"
-    )
+    progress: Float = 0f
+) = LoadingMark(modifier = modifier, size = size, running = running, progress = { progress })
 
+/**
+ * The same mark with [progress] read in the draw phase (a pull's distanceFraction): a change redraws the storefront without
+ * recomposing. One time source for both ways: the clock continues from where it stands and a gesture's progress glides from
+ * there, so the storefront never jumps when [running] changes. One turn of the clock is LOOP_MILLIS, one breath.
+ * Material's LoadingIndicator in its two forms, a progress read as a lambda and an Animatable remembered and driven in a
+ * LaunchedEffect, read in the draw phase:
+ * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/LoadingIndicator.kt#LoadingIndicatorImpl
+ * The Animatable moved by animateTo in a coroutine, as androidx's sample:
+ * https://github.com/androidx/androidx/blob/androidx-main/compose/animation/animation-core/samples/src/main/java/androidx/compose/animation/core/samples/AnimatableSamples.kt#AnimatableAnimateToGenericsType
+ * not ported: AnimatableAnimateToGenericsType's tap detection and Offset (the target is the loop's time or the pull, not a touch)
+ * not ported: LoadingIndicatorImpl's polygons, morph sequence, scale factor, container shape and semantics (Store draws its
+ * storefront, which breathes), its spring and infiniteRepeatable (a frame loop advances one clock, so a pull glides from it)
+ */
+@Composable
+fun LoadingMark(
+    modifier: Modifier = Modifier,
+    size: Dp = 32.dp,
+    running: Boolean = true,
+    progress: () -> Float
+) {
+    // The scheme's accent, so the mark follows Material You by day and by night.
+    val indicatorColor = MaterialTheme.colorScheme.primary
+    val path = remember { PathParser().parsePathString(STOREFRONT).toPath() }
+
+    val coercedProgress by rememberUpdatedState(progress)
+    val clock = remember { Animatable(if (running) 0f else pullClock(coercedProgress())) }
+    LaunchedEffect(running) {
+        if (running) {
+            // The infinite frame clock, as InfiniteTransition runs on: a test waiting for idle does not wait for it.
+            var last = withInfiniteAnimationFrameMillis { it }
+            while (true) {
+                val now = withInfiniteAnimationFrameMillis { it }
+                val next = clock.value + (now - last).toFloat() / LOOP_MILLIS
+                clock.snapTo(if (next >= 1f) next - 1f else next)
+                last = now
+            }
+        } else {
+            // A gesture's progress is the clock's phase that swells the storefront as far.
+            snapshotFlow { pullClock(coercedProgress()) }.collectLatest { clock.animateTo(it, tween(90, easing = LinearEasing)) }
+        }
+    }
+
+    // The clock is read while drawing, never in composition.
     Canvas(modifier.size(size)) {
-        val breath = if (running) 1f + BREATH * sin(2f * PI.toFloat() * clock) else 1f
-        val factor = this.size.minDimension * PLATE / STORE_WIDTH * breath
+        val breath = 1f + BREATH * sin(2f * PI.toFloat() * clock.value)
+        val scaleFactor = this.size.minDimension * PLATE / STORE_WIDTH * breath
         val middle = center
         withTransform({
             // The storefront's centre, (480, -480) on its grid, to the canvas centre.
             translate(middle.x, middle.y)
-            scale(factor, factor, androidx.compose.ui.geometry.Offset.Zero)
+            scale(scaleFactor, scaleFactor, Offset.Zero)
             translate(-480f, 480f)
         }) {
-            drawPath(store, tone)
+            drawPath(path, indicatorColor)
         }
     }
 }
+
+/**
+ * The clock's value whose breath swells the storefront by [progress] (0 at rest, 1 fully): asin(p) / 2pi, the inverse of the
+ * breath's curve on its rising quarter, as Frontr's pullClock inverts its dots' gathering.
+ */
+internal fun pullClock(progress: Float): Float = asin(progress.coerceIn(0f, 1f)) / (2f * PI.toFloat())
 
 /** Material Symbols "storefront", rounded, filled, on its grid (x 0 to 960, y -960 to 0). */
 private const val STOREFRONT =
@@ -72,4 +114,4 @@ private const val STORE_WIDTH = 800f
 /** The storefront's share of the mark. */
 private const val PLATE = 0.94f
 private const val BREATH = 0.05f
-private const val LOOP_MILLIS = 1800
+internal const val LOOP_MILLIS = 1800

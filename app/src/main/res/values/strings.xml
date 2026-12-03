@@ -3,8 +3,8 @@
 
     <!-- Home -->
     <string name="settings">Settings</string>
-    <string name="back">Back</string>
-    <string name="retry">Retry</string>
+    <string name="apps">Apps</string>
+    <string name="retry">Try again</string>
     <string name="cancel">Cancel</string>
     <string name="cancel_all">Cancel all</string>
     <string name="install_not_allowed">Installing apps is turned off on this device</string>
@@ -14,8 +14,7 @@
     <string name="update_all_size">Update all, %1$s</string>
     <string name="installed_title">Installed</string>
     <string name="available_title">Available</string>
-    <string name="empty_title">Store</string>
-    <string name="empty_none">No app to list yet.</string>
+    <string name="empty_title">No apps yet</string>
 
     <!-- The button of each state -->
     <string name="action_open">Open</string>
@@ -26,14 +25,12 @@
     <string name="reason_foreign">Signed by someone else</string>
     <string name="reason_too_new">Needs Android %1$s</string>
     <string name="reason_no_apk">No build for this phone</string>
+    <!-- An Android version with no public name yet: its API level. -->
+    <string name="android_api">API %1$d</string>
 
-    <!-- What the list says when it could not be read -->
-    <string name="error_offline">No connection</string>
-    <string name="error_limit">GitHub\'s limit is reached</string>
-    <string name="error_refused">GitHub\'s answer was refused</string>
-    <string name="error_limit_at">Try again at %1$s.</string>
-    <string name="error_limit_later">Try again later.</string>
-    <string name="error_kept">Showing the list from the last visit.</string>
+    <!-- What the list says when it could not be read: one title, Try again -->
+    <string name="error_offline">You are offline</string>
+    <string name="error_not_answering">GitHub is not answering</string>
 
     <!-- What an entry of the queue is doing -->
     <string name="job_waiting">Waiting</string>
@@ -43,17 +40,19 @@
     <string name="job_installing">Installing</string>
     <string name="job_confirm">Waiting for your confirmation</string>
     <string name="job_done">Installed</string>
-    <string name="job_failed">Failed: %1$s</string>
-    <string name="job_failed_default">The installation could not be done.</string>
+    <string name="job_failed_default">The installation could not be done</string>
+    <string name="copy_details">Copy details</string>
+    <string name="copied">Copied</string>
 
     <!-- App page -->
     <string name="page_version">Version</string>
     <string name="page_size">Size</string>
     <string name="page_released">Released</string>
     <string name="page_source">Source code</string>
-    <string name="installer_store">Store manages updates</string>
-    <string name="installer_hand_over">Not managed by Store. Hand over to let Store update it.</string>
-    <string name="installer_foreign">Signed by someone else, left alone</string>
+    <string name="page_whats_new">What\'s new</string>
+    <string name="installer_store">Store keeps it up to date</string>
+    <string name="installer_hand_over">Updated by another installer</string>
+    <string name="installer_foreign">Signed by someone else</string>
 
     <!-- Settings -->
     <string name="settings_appearance">Appearance</string>
@@ -62,55 +61,46 @@
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_pure_black">Pure black</string>
-    <string name="settings_pure_black_summary">Black background in dark mode.</string>
+    <string name="settings_pure_black_summary">Black background in dark mode</string>
     <string name="settings_glass">Glass effects</string>
-    <string name="settings_glass_summary">Panes in liquid glass.</string>
+    <string name="settings_glass_summary">Panes in liquid glass</string>
     <string name="settings_text_size">Text size</string>
     <string name="settings_text_size_summary">%1$s, on top of Android\'s font size</string>
+    <string name="settings_text_default">Default</string>
+    <string name="settings_text_large">Large</string>
+    <string name="settings_text_largest">Largest</string>
     <string name="settings_updates">Updates</string>
     <string name="settings_background">Check in the background</string>
-    <string name="settings_background_summary">Once a day, with a notification when updates wait.</string>
+    <string name="settings_background_summary">Once a day, on the chosen network</string>
     <string name="settings_network">Download on</string>
     <string name="settings_network_any">Any network</string>
     <string name="settings_network_not_roaming">Not when roaming</string>
     <string name="settings_network_unmetered">Wi-Fi only</string>
     <string name="settings_about">About</string>
     <string name="settings_version">Store %1$s</string>
+    <string name="settings_version_summary">Installs and updates our apps</string>
     <string name="settings_source_code">Source code</string>
-    <string name="settings_source_code_summary">github.com/213YaZ786/Store, GPL-3.0</string>
-    <string name="settings_version_summary">Installs and updates our apps from their GitHub releases.</string>
     <string name="settings_guide">Guide</string>
     <string name="settings_guide_value">Show again</string>
     <string name="settings_guide_summary">See the welcome pages again</string>
-    <string name="settings_license_mit">MIT</string>
-    <string name="settings_license_apache">Apache-2.0</string>
-    <string name="settings_license_gpl">GPL-3.0</string>
-    <string name="settings_credit_grapheneos">GrapheneOS App Store</string>
-    <string name="settings_credit_grapheneos_summary">Installer and update checks, MIT</string>
-    <string name="settings_credit_komi">komi-store</string>
-    <string name="settings_credit_komi_summary">GitHub releases client, Apache-2.0</string>
-    <string name="settings_credit_manager">App Manager</string>
-    <string name="settings_credit_manager_summary">Installer, GPL-3.0</string>
+    <string name="settings_thanks">Thanks</string>
+    <string name="settings_thanks_summary">To GrapheneOS App Store, komi-store and App Manager</string>
 
     <!-- Setup guide -->
-    <string name="setup_title">Welcome to Store</string>
+    <string name="setup_what">Installs and updates our apps</string>
     <string name="setup_installs">Install apps</string>
-    <string name="setup_installs_summary">Store installs and updates our apps. Android asks you to allow installs from Store once. Tap to open that page.</string>
+    <string name="setup_installs_summary">Android asks once</string>
     <string name="setup_notifications">Notifications</string>
-    <string name="setup_notifications_summary">Store tells you when an install needs your OK or did not work. Tap to allow notifications.</string>
+    <string name="setup_notifications_summary">For a confirmation or a failure</string>
     <string name="setup_allowed">Allowed</string>
     <string name="setup_not_allowed_yet">Not allowed yet</string>
     <string name="setup_on">On</string>
     <string name="setup_off">Off</string>
-    <string name="setup_skip">Skip</string>
     <string name="setup_start">Start</string>
+    <string name="setup_done">Done</string>
 
-    <!-- Error details -->
-    <string name="details">Details</string>
+    <!-- A failed install -->
     <string name="error_not_installed">%1$s was not installed</string>
-    <string name="dismiss">Close</string>
-    <string name="btn_copy">Copy</string>
-    <string name="copied">Copied</string>
     <string name="action_enable">Enable</string>
     <string name="action_app_info">App info</string>
 
@@ -118,10 +108,23 @@
     <string name="channel_updates">Updates waiting</string>
     <string name="channel_confirmation">Confirmation required</string>
     <string name="channel_failed">Installs that failed</string>
+    <string name="channel_installs">Installs and updates</string>
+    <string name="channel_installs_description">An app downloading and installing, with Cancel</string>
     <string name="notice_confirm_install">%1$s is ready to install</string>
     <string name="notice_confirm_update">%1$s is ready to update</string>
-    <string name="notice_confirm_text">Android needs your OK.</string>
-    <string name="notice_failed_text">Tap for the details</string>
+    <string name="notice_confirm_text">Android needs your OK</string>
+    <string name="notice_starting">Starting</string>
+    <string name="notice_installing">Installing %1$s</string>
+    <string name="notice_downloading_one">Downloading %1$s</string>
+    <string name="notice_checking_one">Checking %1$s</string>
+    <plurals name="notice_downloading_many">
+        <item quantity="one">Downloading %1$d app</item>
+        <item quantity="other">Downloading %1$d apps</item>
+    </plurals>
+    <plurals name="notice_checking_many">
+        <item quantity="one">Checking %1$d app</item>
+        <item quantity="other">Checking %1$d apps</item>
+    </plurals>
     <plurals name="notice_updates">
         <item quantity="one">%1$d update</item>
         <item quantity="other">%1$d updates</item>

@@ -469,6 +469,17 @@ class ReleaseNet(cacheDir: File) : ReleaseSource {
             return "https://$PAGES_HOST/$OWNER/$repo/raw/HEAD/$DESCRIPTION_DIR$locale/$DESCRIPTION_FILE"
         }
 
+        // https://github.com/213YaZ786/Store/blob/main/app/src/main/java/com/yaz/store/data/net/ReleaseNet.kt#repoDescriptionUrl
+        // repoDescriptionUrl for a release's notes, the fastlane folder's changelogs/<versionCode>.txt, on the raw host at the release's
+        // [tag] so the notes are the release's own; IllegalArgumentException when a part is not valid (validRepo, validTag, validLocale).
+        fun releaseNotesUrl(repo: String, tag: String, locale: String, versionCode: Long): String {
+            require(validRepo(repo) && validTag(tag) && validLocale(locale) && versionCode > 0) { "bad locale" }
+            return "https://$RAW_HOST/$OWNER/$repo/$tag/$DESCRIPTION_DIR$locale/$CHANGELOGS_DIR/$versionCode.txt"
+        }
+        private const val CHANGELOGS_DIR = "changelogs"
+        // A changelog's name: the versionCode, digits only.
+        private val CHANGELOG_FILE = Regex("[0-9]{1,12}\\.txt")
+
         // Source: the same allow-list shape as releaseFile and latestApp above (the update kit's fromRepo), after GitHub's raw link
         // (https://docs.github.com/en/repositories/working-with-files/using-files/viewing-and-understanding-files).
         // The repo and the file path of an address of exactly four shapes: the icon, the list of layers, one layer picture, one short description.
@@ -583,8 +594,20 @@ class ReleaseNet(cacheDir: File) : ReleaseSource {
                         validRepo(parts[3]) && parts[4] == "releases" && parts[5] == "tags" && validTag(parts[6])
                 }
                 PAGES_HOST -> u.query == null && (releaseFile(parts) != null || latestApp(parts) != null || repoIcon(parts) != null)
+                // A release's notes, read straight from the raw host at the release's tag (the app page's What's new).
+                RAW_HOST -> u.query == null && releaseNotes(parts) != null
                 else -> false
             }
+        }
+
+        // https://github.com/213YaZ786/Store/blob/main/app/src/main/java/com/yaz/store/data/net/ReleaseNet.kt#releaseFile
+        // releaseFile's allow-list shape for the one raw file Store reads at a tag:
+        // "", owner, repo, tag, fastlane, metadata, android, locale, changelogs, <versionCode>.txt
+        private fun releaseNotes(parts: List<String>): String? {
+            if (parts.size != 10 || parts[0].isNotEmpty() || parts[1] != OWNER) return null
+            if ("${parts[4]}/${parts[5]}/${parts[6]}/" != DESCRIPTION_DIR || parts[8] != CHANGELOGS_DIR) return null
+            if (!validRepo(parts[2]) || !validTag(parts[3]) || !validLocale(parts[7]) || !CHANGELOG_FILE.matches(parts[9])) return null
+            return parts[2]
         }
 
         // "", owner, repo, releases, download, tag, file

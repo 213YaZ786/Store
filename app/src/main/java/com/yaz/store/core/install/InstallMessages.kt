@@ -13,14 +13,26 @@ import com.yaz.store.core.apk.ApkInfoCodec
 // the statusMessage appended under the message) and GrapheneOS's PackageInstallerError (message = EXTRA_STATUS_MESSAGE kept whole):
 // https://github.com/MuntashirAkon/AppManager/blob/master/app/src/main/java/io/github/muntashirakon/AppManager/apk/installer/PackageInstallerActivity.java#showInstallationFinishedDialog
 // https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/core/PkgInstallerStatusReceiver.kt#PackageInstallerError
-// not ported: the italic span and the dialog (the app's UI shows [InstallFailure.detail]); GrapheneOS's request, status,
-// coarseStatus and Parcelable (the kit's failure is not sent between processes).
+// The coarse status and the legacy error carried beside the message, as GrapheneOS's PackageInstallerError (coarseStatus,
+// status) read by its InstallError.uiErrorMessage, so an app picks its own line from them, never from the wording:
+// https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/core/Errors.kt#PackageInstallerError
+// not ported: the italic span and the dialog (the app's UI shows [InstallFailure.detail]); GrapheneOS's request and
+// Parcelable (the kit's failure is not sent between processes); its legacy status as a number (EXTRA_LEGACY_STATUS is
+// hidden API: the kit keeps the INSTALL_FAILED_* name the system's message gives, [InstallFailure.code]).
 
 /**
  * An install that did not go in: what to tell the person, and whether uninstalling the installed app first would help.
  * [detail] is the system's own text (EXTRA_STATUS_MESSAGE), for the error window; null when the system gave none.
+ * [status] is PackageInstaller's STATUS_* (GrapheneOS's coarseStatus) or the kit's own SESSION_*; [code] the
+ * INSTALL_FAILED_* name when Android gave one (GrapheneOS's legacy status).
  */
-data class InstallFailure(val message: String, val offerUninstall: Boolean = false, val detail: String? = null)
+data class InstallFailure(
+    val message: String,
+    val offerUninstall: Boolean = false,
+    val detail: String? = null,
+    val status: Int? = null,
+    val code: String? = null
+)
 
 object InstallMessages {
     /** The installer's own failures, before Android is asked (App Manager's STATUS_FAILURE_SESSION_*). */
@@ -55,7 +67,7 @@ object InstallMessages {
             SESSION_WRITE -> InstallFailure("Could not copy the files to the installer.")
             SESSION_COMMIT -> InstallFailure("Android did not accept the installation.")
             else -> byCode(detail) ?: InstallFailure("The installation failed." + (detail?.let { " ($it)" } ?: ""))
-        }.copy(detail = raw)
+        }.copy(detail = raw, status = status, code = detail)
     }
 
     /** The package manager's own reason, when it is one of the common ones. */

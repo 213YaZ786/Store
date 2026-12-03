@@ -1,14 +1,23 @@
 package com.yaz.store.data.install
 
+import androidx.test.core.app.ApplicationProvider
 import com.yaz.store.data.catalog.StoreEntry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
-// The service decisions and the notification's words, without Android. The plan is Files' FileJobPlan (YAZ/Files at HEAD,
+// The service decisions and the notification's words, read from the app's string resources through Robolectric's context
+// (https://robolectric.org/getting-started/). The plan is Files' FileJobPlan (YAZ/Files at HEAD,
 // data/files/FileJobPlan.kt and its FileJobPlanTest), itself Material Files' FileJobService (https://github.com/zhanghai/MaterialFiles):
 // start for the first active entry, keep while some remain, stop when none is left.
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], application = android.app.Application::class)
 class InstallServicePlanTest {
+
+    private val context get() = ApplicationProvider.getApplicationContext<android.app.Application>()
 
     private fun job(label: String, step: JobStep, progress: Float = 0f) = InstallJob(
         StoreEntry("r", "v1", "com.yaz.$label", label, "", 1, "1", 31, "$label.apk", null), handOver = false, step = step, progress = progress
@@ -29,7 +38,7 @@ class InstallServicePlanTest {
         val jobs = listOf(
             job("Beta", JobStep.DOWNLOADING, 0.25f), job("Alpha", JobStep.DOWNLOADING, 0.5f), job("Gamma", JobStep.QUEUED), job("Done", JobStep.DONE)
         )
-        val text = InstallNotice.describe(jobs)!!
+        val text = InstallNotice.describe(context,jobs)!!
         assertEquals("Downloading 3 apps", text.title)
         assertEquals("Beta, Alpha, Gamma", text.text)
         assertEquals(25, text.percent)
@@ -37,24 +46,24 @@ class InstallServicePlanTest {
 
     @Test
     fun `one download is named in the title`() {
-        val text = InstallNotice.describe(listOf(job("Alpha", JobStep.DOWNLOADING, 0.376f)))!!
+        val text = InstallNotice.describe(context,listOf(job("Alpha", JobStep.DOWNLOADING, 0.376f)))!!
         assertEquals("Downloading Alpha", text.title)
         assertEquals("", text.text)
         assertEquals(37, text.percent)
-        assertEquals("Checking Alpha", InstallNotice.describe(listOf(job("Alpha", JobStep.CHECKING, 1f)))!!.title)
-        assertEquals("Checking 2 apps", InstallNotice.describe(listOf(job("A", JobStep.CHECKING, 1f), job("B", JobStep.CHECKING, 1f)))!!.title)
+        assertEquals("Checking Alpha", InstallNotice.describe(context,listOf(job("Alpha", JobStep.CHECKING, 1f)))!!.title)
+        assertEquals("Checking 2 apps", InstallNotice.describe(context,listOf(job("A", JobStep.CHECKING, 1f), job("B", JobStep.CHECKING, 1f)))!!.title)
     }
 
     @Test
     fun `the app installing is the title, the others still downloading are the text`() {
         val jobs = listOf(job("Beta", JobStep.DOWNLOADING, 0.5f), job("Alpha", JobStep.INSTALLING), job("Gamma", JobStep.CHECKING, 1f))
-        val text = InstallNotice.describe(jobs)!!
+        val text = InstallNotice.describe(context,jobs)!!
         assertEquals("Installing Alpha", text.title)
         assertEquals("Beta, Gamma", text.text)
         assertEquals(75, text.percent)
-        assertNull(InstallNotice.describe(listOf(job("Alpha", JobStep.INSTALLING)))!!.percent)
-        assertEquals("Waiting for your confirmation", InstallNotice.describe(listOf(job("A", JobStep.CONFIRM)))!!.text)
-        assertEquals("Installing A", InstallNotice.describe(listOf(job("A", JobStep.CONFIRM)))!!.title)
+        assertNull(InstallNotice.describe(context,listOf(job("Alpha", JobStep.INSTALLING)))!!.percent)
+        assertEquals("Waiting for your confirmation", InstallNotice.describe(context,listOf(job("A", JobStep.CONFIRM)))!!.text)
+        assertEquals("Installing A", InstallNotice.describe(context,listOf(job("A", JobStep.CONFIRM)))!!.title)
     }
 
     @Test
@@ -63,8 +72,8 @@ class InstallServicePlanTest {
         assertEquals("Alpha", InstallNotice.current(jobs)!!.entry.label)
         assertEquals("Beta", InstallNotice.current(listOf(job("Beta", JobStep.DOWNLOADING), job("Gamma", JobStep.CHECKING)))!!.entry.label)
         assertNull(InstallNotice.current(listOf(job("A", JobStep.DONE))))
-        assertEquals("Downloading A", InstallNotice.describe(listOf(job("A", JobStep.QUEUED)))!!.title)
-        assertNull(InstallNotice.describe(listOf(job("A", JobStep.DONE), job("B", JobStep.FAILED))))
-        assertNull(InstallNotice.describe(emptyList()))
+        assertEquals("Downloading A", InstallNotice.describe(context,listOf(job("A", JobStep.QUEUED)))!!.title)
+        assertNull(InstallNotice.describe(context,listOf(job("A", JobStep.DONE), job("B", JobStep.FAILED))))
+        assertNull(InstallNotice.describe(context,emptyList()))
     }
 }

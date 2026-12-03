@@ -1,8 +1,19 @@
-# Builds on every push and pull request, and publishes a release for every
-# green build on main.
+# Builds and tests every pull request (job check, no secret), and publishes one signed,
+# attested release per version from main (job release, secrets of the environment "release").
 #
-# Action versions: actions/checkout v7, actions/setup-java v6,
-# actions/upload-artifact v7, gradle/actions v6. Dependabot moves them.
+# Ported:
+# https://github.com/actions/attest-build-provenance/blob/main/README.md#usage (the attestation step, its permissions)
+# https://github.com/actions/attest-build-provenance/blob/main/action.yml#inputs (subject-path)
+# https://github.com/breezy-weather/breezy-weather/blob/main/.github/workflows/push.yml#release (each file's SHA-256 in the body)
+# https://github.com/ImranR98/Obtainium/blob/main/.github/workflows/release.yml#release (the version and tag from the build file)
+# https://github.com/beemdevelopment/Aegis/blob/master/README.md#verification (apksigner verify --print-certs)
+# https://github.com/github/codeql-action/blob/main/README.md#usage (init before the build, analyze after it, permissions)
+# https://github.com/github/codeql-action/blob/main/init/action.yml#build-mode (java-kotlin, manual: the Gradle build below)
+# https://github.com/github/codeql-action/blob/main/analyze/action.yml#category (one category per job)
+#
+# Action versions, pinned by commit: actions/checkout v7.0.1, actions/setup-java v6, gradle/actions v6,
+# actions/upload-artifact v7.0.2, actions/attest-build-provenance v4.2.2, github/codeql-action v4.
+# Dependabot moves them.
 #
 # Shared across the apps of this base: edit Modules/shared, then run sync.sh.
 name: Build
@@ -13,23 +24,28 @@ on:
   pull_request:
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build:
+  check:
+    if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    permissions:
+      contents: read
+      security-events: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: '21'
@@ -47,7 +63,7 @@ jobs:
           echo "GRADLE_VERSION=$GRADLE_VERSION" >> "$GITHUB_ENV"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
         with:
           gradle-version: ${{ env.GRADLE_VERSION }}
 
@@ -59,78 +75,26 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "CODE=$CODE" >> "$GITHUB_ENV"
 
-      # Says out loud which of the four secrets the run can see, by name and
-      # never by value, and restores the key when all four are there. Both
-      # naming schemes are accepted, ANDROID_KEYSTORE_BASE64 and the shorter
-      # KEYSTORE_BASE64, because either is a reasonable thing to have typed.
-      #
-      # A pull request from a fork or from Dependabot sees no secret at all,
-      # which is normal and only means it builds without signing.
-      #
-      # app/build.gradle.kts reads four Gradle properties, not environment
-      # variables, so they are written to the Gradle home rather than exported.
-      - name: Check the signing secrets
-        id: signing
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 || secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.KEY_PASSWORD }}
-        run: |
-          missing=
-          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD
-          do
-            if [ -n "${!name}" ]
-            then
-              echo "$name: present"
-            else
-              echo "$name: MISSING"
-              missing=1
-            fi
-          done
-          if [ -n "$missing" ]
-          then
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/store-release.jks"
-          if [ ! -s "$RUNNER_TEMP/store-release.jks" ]
-          then
-            echo "::error::The keystore secret is not valid base64."
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            exit 1
-          fi
-          echo "keystore restored, $(stat -c%s "$RUNNER_TEMP/store-release.jks") bytes"
-          mkdir -p ~/.gradle
-          cat >> ~/.gradle/gradle.properties <<EOF
-          store.storeFile=$RUNNER_TEMP/store-release.jks
-          store.storePassword=$KEYSTORE_PASSWORD
-          store.keyAlias=$KEY_ALIAS
-          store.keyPassword=$KEY_PASSWORD
-          EOF
-          echo "ready=true" >> "$GITHUB_OUTPUT"
+      # CodeQL reads the Kotlin and Java the next step compiles.
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          languages: java-kotlin
+          build-mode: manual
 
-      # One command, so a failing test stops the release like a failing
-      # compile does. The unit tests are pure Kotlin with no Android
-      # dependency, so a red one here is a real failure and not flake.
+      # Unsigned: a pull request sees no secret. A failing test stops the run.
       - name: Build and test
         run: gradle --stacktrace assembleDebug assembleRelease testDebugUnitTest
 
-      # No ABI splits: Store ships no native code of its own, so every
-      # split would be the same bytes under a different name. A release holds
-      # the signed APK and SHA256SUMS.txt, nothing else: the app's words and
-      # icon stay in the repo (fastlane/metadata/android, the layout F-Droid
-      # reads, f-droid.org/docs/All_About_Descriptions_Graphics_and_Screenshots)
-      # and a store reads them there.
-      - name: Name the file and note its fingerprint
+      - name: Analyze with CodeQL
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          category: "/language:java-kotlin"
+
+      - name: Name the file
         run: |
           mkdir -p release
-          # Without the signing secrets, as on a pull request from Dependabot,
-          # the release build is left unsigned under another name. It is
-          # still named, hashed and checked, only never published.
-          RELEASE=app/build/outputs/apk/release/app-release.apk
-          [ -f "$RELEASE" ] || RELEASE=app/build/outputs/apk/release/app-release-unsigned.apk
-          cp "$RELEASE" "release/Store-$VERSION.apk"
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "release/Store-$VERSION.apk"
           ( cd release && sha256sum ./*.apk > SHA256SUMS.txt )
           cat release/SHA256SUMS.txt
 
@@ -173,9 +137,7 @@ jobs:
             exit 1
           fi
 
-      # A release APK that ships debuggable is a release APK that anyone can
-      # attach a debugger to and read the whole process from. It has happened
-      # to better projects than this one.
+      # A debuggable release lets anyone attach a debugger and read the process.
       - name: Check the release is not debuggable
         run: |
           AAPT2="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)aapt2"
@@ -186,9 +148,246 @@ jobs:
           fi
           echo "not debuggable"
 
-      # The run page says what was built without anyone opening a log: the
-      # version, the size of each file and its fingerprint.
+      # The run page shows the version, each file's size and SHA-256.
       - name: Write the summary
+        run: |
+          {
+            echo "## Store $VERSION (versionCode $CODE), unsigned"
+            echo
+            echo "| File | Size | SHA-256 |"
+            echo "| --- | --- | --- |"
+            for apk in release/*.apk
+            do
+              size="$(du -h "$apk" | cut -f1)"
+              sum="$(sha256sum "$apk" | cut -d' ' -f1)"
+              echo "| $(basename "$apk") | $size | \`$sum\` |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Never fails the run: the report is read before a release.
+      - name: Lint
+        continue-on-error: true
+        run: gradle --stacktrace :app:lintRelease
+
+      - name: Upload the reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store-reports
+          path: |
+            app/build/reports/tests/
+            app/build/reports/lint-results-release.html
+          if-no-files-found: ignore
+
+  release:
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # Gradle at the version gradle-wrapper.properties names (see the job check).
+      - name: Read the Gradle version
+        run: |
+          GRADLE_VERSION="$(grep -oP 'gradle-\K[0-9.]+(?=-bin\.zip)' gradle/wrapper/gradle-wrapper.properties)"
+          echo "Gradle $GRADLE_VERSION"
+          echo "GRADLE_VERSION=$GRADLE_VERSION" >> "$GITHUB_ENV"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
+
+      # The version and its tag come from the build file.
+      - name: Read the version
+        run: |
+          VERSION="$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)"
+          CODE="$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)"
+          echo "versionName $VERSION, versionCode $CODE"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "CODE=$CODE" >> "$GITHUB_ENV"
+          echo "TAG=v$VERSION" >> "$GITHUB_ENV"
+
+      # One release per version: a tag is never reused.
+      - name: Check the version is new
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null
+          then
+            echo "::error::$TAG is already released: bump the version"
+            exit 1
+          fi
+          echo "$TAG is new"
+
+      # The release notes, in F-Droid's layout
+      # (f-droid.org/docs/All_About_Descriptions_Graphics_and_Screenshots).
+      - name: Check the release notes
+        run: |
+          NOTES="fastlane/metadata/android/en-US/changelogs/$CODE.txt"
+          if [ ! -s "$NOTES" ] || [ "$(LC_ALL=C.UTF-8 wc -m < "$NOTES")" -gt 500 ]
+          then
+            echo "::error::Write $NOTES, under 500 characters, before releasing"
+            exit 1
+          fi
+          echo "NOTES=$NOTES" >> "$GITHUB_ENV"
+          cat "$NOTES"
+
+      # Names the four secrets the run can see, never their values, and
+      # restores the key when all four are there. Both names are accepted:
+      # ANDROID_KEYSTORE_BASE64 and KEYSTORE_BASE64, and so on. They live in
+      # the environment "release". app/build.gradle.kts reads Gradle
+      # properties, so they go to the Gradle home.
+      - name: Check the signing secrets
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 || secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.KEY_PASSWORD }}
+        run: |
+          missing=
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD
+          do
+            if [ -n "${!name}" ]
+            then
+              echo "$name: present"
+            else
+              echo "$name: MISSING"
+              missing=1
+            fi
+          done
+          if [ -n "$missing" ]
+          then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/store-release.jks"
+          if [ ! -s "$RUNNER_TEMP/store-release.jks" ]
+          then
+            echo "::error::The keystore secret is not valid base64."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          echo "keystore restored, $(stat -c%s "$RUNNER_TEMP/store-release.jks") bytes"
+          mkdir -p ~/.gradle
+          cat >> ~/.gradle/gradle.properties <<EOF
+          store.storeFile=$RUNNER_TEMP/store-release.jks
+          store.storePassword=$KEYSTORE_PASSWORD
+          store.keyAlias=$KEY_ALIAS
+          store.keyPassword=$KEY_PASSWORD
+          EOF
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      # CodeQL reads the Kotlin and Java the next step compiles.
+      - name: Initialize CodeQL
+        if: ${{ steps.signing.outputs.ready == 'true' }}
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          languages: java-kotlin
+          build-mode: manual
+
+      # A failing test stops the release like a failing compile.
+      - name: Build and test
+        if: ${{ steps.signing.outputs.ready == 'true' }}
+        run: gradle --stacktrace assembleDebug assembleRelease testDebugUnitTest
+
+      - name: Analyze with CodeQL
+        if: ${{ steps.signing.outputs.ready == 'true' }}
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          category: "/language:java-kotlin"
+
+      # No ABI splits: Store ships no native code of its own. A release holds
+      # the signed APK and SHA256SUMS.txt; the app's words and icon stay in
+      # fastlane/metadata/android, where a store reads them.
+      - name: Name the file and note its fingerprint
+        if: ${{ steps.signing.outputs.ready == 'true' }}
+        run: |
+          mkdir -p release
+          cp app/build/outputs/apk/release/app-release.apk "release/Store-$VERSION.apk"
+          ( cd release && sha256sum ./*.apk > SHA256SUMS.txt )
+          cat release/SHA256SUMS.txt
+          echo "APK_SHA256=$(sha256sum "release/Store-$VERSION.apk" | awk '{ print $1 }')" >> "$GITHUB_ENV"
+
+      # The allowed permissions: the list below, plus the app's own manifest.
+      # Anything else fails the release.
+      - name: Check release permissions
+        if: ${{ steps.signing.outputs.ready == 'true' }}
+        run: |
+          AAPT2="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)aapt2"
+          "$AAPT2" dump permissions "release/Store-$VERSION.apk" | tee permissions.txt
+          printf '%s\n' \
+            android.permission.INTERNET \
+            android.permission.ACCESS_NETWORK_STATE \
+            android.permission.POST_NOTIFICATIONS \
+            android.permission.REQUEST_INSTALL_PACKAGES \
+            android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION \
+            android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS \
+            android.permission.DOWNLOAD_WITHOUT_NOTIFICATION \
+            android.permission.WAKE_LOCK \
+            android.permission.RECEIVE_BOOT_COMPLETED \
+            android.permission.FOREGROUND_SERVICE \
+            android.permission.FOREGROUND_SERVICE_DATA_SYNC \
+            com.yaz.store.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION > allowed.txt
+          # One line per element first: a uses-permission may span lines.
+          tr '\n' ' ' < app/src/main/AndroidManifest.xml \
+            | grep -oP '<uses-permission[^>]*?android:name="\K[^"]+' >> allowed.txt || true
+          # A name built from a manifest placeholder, as the release build fills it
+          # (the first manifestPlaceholders line, defaultConfig's).
+          grep -oP 'manifestPlaceholders\["\K[^"]+"\] = "[^"]+' app/build.gradle.kts | sed 's/"\] = "/ /' | awk '!seen[$1]++' \
+            | while read -r name value; do sed -i "s|\\\${$name}|$value|g" allowed.txt; done || true
+          echo "allowed:"; sort -u allowed.txt
+          unexpected="$(grep -oP "uses-permission: name='\K[^']+" permissions.txt | grep -vxF -f allowed.txt || true)"
+          if [ -n "$unexpected" ]
+          then
+            echo "$unexpected"
+            echo "::error::Unexpected permission in the release APK"
+            exit 1
+          fi
+
+      # A debuggable release lets anyone attach a debugger and read the process.
+      - name: Check the release is not debuggable
+        if: ${{ steps.signing.outputs.ready == 'true' }}
+        run: |
+          AAPT2="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)aapt2"
+          if "$AAPT2" dump badging "release/Store-$VERSION.apk" | grep -q "application-debuggable"
+          then
+            echo "::error::The release APK is debuggable"
+            exit 1
+          fi
+          echo "not debuggable"
+
+      # Verifies the signature and reads the signing certificate's SHA-256.
+      - name: Check the signature
+        if: ${{ steps.signing.outputs.ready == 'true' }}
+        run: |
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner"
+          "$APKSIGNER" verify --print-certs --verbose "release/Store-$VERSION.apk" | tee signature.txt
+          CERT_SHA256="$(grep -oP 'Signer #1 certificate SHA-256 digest: \K[0-9a-f]+' signature.txt)"
+          if [ -z "$CERT_SHA256" ]
+          then
+            echo "::error::No signing certificate found in the release APK"
+            exit 1
+          fi
+          echo "CERT_SHA256=$CERT_SHA256" >> "$GITHUB_ENV"
+
+      # The run page shows the version, each file's size and SHA-256.
+      - name: Write the summary
+        if: ${{ steps.signing.outputs.ready == 'true' }}
         run: |
           {
             echo "## Store $VERSION (versionCode $CODE)"
@@ -201,17 +400,19 @@ jobs:
               sum="$(sha256sum "$apk" | cut -d' ' -f1)"
               echo "| $(basename "$apk") | $size | \`$sum\` |"
             done
+            echo
+            echo "Signing certificate SHA-256 \`$CERT_SHA256\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # Never fails the build. Lint has opinions and some of them are wrong,
-      # but the report is worth reading before a release.
+      # Never fails the run: the report is read before a release.
       - name: Lint
+        if: ${{ steps.signing.outputs.ready == 'true' }}
         continue-on-error: true
         run: gradle --stacktrace :app:lintRelease
 
       - name: Upload the reports
         if: ${{ always() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: store-reports
           path: |
@@ -220,50 +421,52 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload the APKs
-        uses: actions/upload-artifact@v7
+        if: ${{ steps.signing.outputs.ready == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: store-apks
           path: release/*
           if-no-files-found: error
 
-      # One release per green build on main. The first build of a version
-      # takes the plain tag, the next ones carry the run number, so a release
-      # is never overwritten and the history stays readable.
+      # Signed build provenance for the APK, checked with gh attestation verify.
+      - name: Attest the APK
+        if: ${{ steps.signing.outputs.ready == 'true' }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/*.apk
+
+      # The body: the release notes, then how to check the file.
+      # gh release create drafts, uploads, then publishes.
       - name: Publish the release
-        if: ${{ github.event_name != 'pull_request' && steps.signing.outputs.ready == 'true' }}
+        if: ${{ steps.signing.outputs.ready == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v$VERSION"
-          TITLE="Store $VERSION"
-          if gh release view "$TAG" > /dev/null 2>&1
-          then
-            TAG="v$VERSION-b$GITHUB_RUN_NUMBER"
-            TITLE="Store $VERSION (build $GITHUB_RUN_NUMBER)"
-          fi
+          FILE="Store-$VERSION.apk"
           {
-            echo "versionCode $CODE"
+            cat "$NOTES"
             echo
             echo '```'
-            cat release/SHA256SUMS.txt
+            echo "Check the file"
+            echo "SHA-256 $APK_SHA256 $FILE"
+            echo "Signing certificate SHA-256 $CERT_SHA256"
+            echo "gh attestation verify $FILE -R $GITHUB_REPOSITORY"
             echo '```'
           } > notes.md
           gh release create "$TAG" release/* \
             --repo "$GITHUB_REPOSITORY" \
-            --title "$TITLE" \
+            --title "Store $VERSION" \
             --target "$GITHUB_SHA" \
-            --notes-file notes.md \
-            --generate-notes
+            --notes-file notes.md
           echo "published $TAG"
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url
 
-      # Red on purpose. A build that cannot publish used to pass quietly,
-      # which reads as "it worked" while nothing was released.
+      # Red when the secrets are missing: nothing was released.
       - name: Fail when a push could not be published
-        if: ${{ github.event_name != 'pull_request' && steps.signing.outputs.ready != 'true' }}
+        if: ${{ steps.signing.outputs.ready != 'true' }}
         run: |
           echo "::error::No release: the signing secrets are missing or unreadable."
           echo "Read the Check the signing secrets step above to see which one."
           echo "Names accepted: ANDROID_KEYSTORE_BASE64 or KEYSTORE_BASE64, and the"
-          echo "matching PASSWORD, ALIAS and KEY_PASSWORD."
+          echo "matching PASSWORD, ALIAS and KEY_PASSWORD, in the environment release."
           exit 1

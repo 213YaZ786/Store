@@ -5,6 +5,7 @@ appId: com.yaz.store.debug
 - launchApp:
     stopApp: false
 - extendedWaitUntil:
-    visible: "Failed: ${MSG}"
+    visible: "${MSG}"
+- assertVisible: "Copy details"
     timeout: 90000
 - assertNotVisible: "Installed"

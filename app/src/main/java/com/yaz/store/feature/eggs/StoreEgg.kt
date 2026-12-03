@@ -3,11 +3,8 @@ package com.yaz.store.feature.eggs
 // The easter egg of Store: Home's top title tapped seven times (as Android's version is, https://developer.android.com/about/versions). The shop opens: the storefront of Store's loading mark pops in at the middle of the window on a spring and a wave of tinted glass
 // with Android 12's sparkles leaves the row that was tapped, then both fade. Only the base kit's own pieces are used: LoadingMark,
 // GlassWave and drawGlassWave (Dialer's hang up wave, ui/component/GlassWave.kt, itself AOSP's RippleShader in SparkleRipple.kt) and the
-// haptics; the animation is Compose's Animatable with a spring and a tween (https://developer.android.com/develop/ui/compose/animation/value-based).
+// haptics; the animation is Compose's Animatable on the theme's MotionScheme springs (https://developer.android.com/develop/ui/compose/animation/value-based).
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -43,11 +40,16 @@ fun StoreEgg(origin: Offset, onEnd: () -> Unit) {
     val spread = remember { Animatable(0f) }
     val fade = remember { Animatable(1f) }
     val pop = remember { Animatable(0f) }
+    // Material 3 Expressive's MotionScheme: spatial springs for the mark's size and the wave's reach, effects for the fade.
+    val motion = MaterialTheme.motionScheme
+    val popSpec = motion.slowSpatialSpec<Float>()
+    val spreadSpec = motion.slowSpatialSpec<Float>()
+    val fadeSpec = motion.slowEffectsSpec<Float>()
     LaunchedEffect(Unit) {
         haptics.done()
-        launch { pop.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 180f)) }
-        spread.animateTo(1f, tween(1300, easing = FastOutSlowInEasing))
-        fade.animateTo(0f, tween(450))
+        launch { pop.animateTo(1f, popSpec) }
+        spread.animateTo(1f, spreadSpec)
+        fade.animateTo(0f, fadeSpec)
         end.value()
     }
     val label = stringResource(R.string.egg_label)

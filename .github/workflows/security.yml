@@ -1,0 +1,129 @@
+# Known flaws in the libraries the release ships, scanned every day with no machine of ours running.
+# The scan is google/osv-scanner-action's reusable workflow (Apache-2.0, osv-scanner-reusable.yml):
+# https://raw.githubusercontent.com/google/osv-scanner-action/main/.github/workflows/osv-scanner-reusable.yml
+# its checkout, scanner step, "scan completed" check and results file are kept; the SARIF upload to code scanning
+# is left out (the answer here is an issue, which GitHub mails and pushes to the phone).
+#
+# Action versions, pinned by commit: actions/checkout v7.0.1, actions/setup-java v6, gradle/actions v6,
+# google/osv-scanner-action v2.7.1.
+#
+# Shared across the apps of this base: edit Modules/shared, then run sync.sh.
+name: Security
+
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Read the Gradle version
+        run: |
+          GRADLE_VERSION="$(grep -oP 'gradle-\K[0-9.]+(?=-bin\.zip)' gradle/wrapper/gradle-wrapper.properties)"
+          echo "Gradle $GRADLE_VERSION"
+          echo "GRADLE_VERSION=$GRADLE_VERSION" >> "$GITHUB_ENV"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
+
+      # The release classpath's lockfile, as tools/build.sh writes it.
+      - name: Write the lockfile
+        run: |
+          gradle -q -I .github/lock.init.gradle :app:dependencies --configuration releaseRuntimeClasspath --write-locks > /dev/null
+          test -s app/gradle.lockfile
+
+      - name: Run the scanner
+        id: scan
+        uses: google/osv-scanner-action/osv-scanner-action@0e457b42d0120153c352875e9b758b1e5c58c7e5 # v2.7.1
+        env:
+          GOTOOLCHAIN: auto
+        with:
+          scan-args: |-
+            --output=results.json
+            --format=json
+            -L
+            gradle.lockfile:app/gradle.lockfile
+        continue-on-error: true
+
+      # osv-scanner exits non-zero both when it finds vulnerabilities and when the scan itself fails; a scan that
+      # fails writes no results file and must not read as a clean one.
+      - name: Check that the scan completed
+        if: ${{ steps.scan.outcome == 'failure' }}
+        run: |
+          if [ ! -s results.json ]; then
+            echo "::error::OSV-Scanner failed without writing results.json, so there is nothing to report."
+            exit 1
+          fi
+
+      # One issue per vulnerable package, labelled security, updated as the scan changes; closed once the scan
+      # no longer reports the package.
+      - name: Open, update and close the issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh label create security --color B60205 --description "Known flaw in a library" 2>/dev/null || true
+          python3 - <<'PY'
+          import json, subprocess
+
+          def gh(*args):
+              return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
+
+          found = {}
+          for result in json.load(open("results.json")).get("results", []):
+              for entry in result.get("packages", []):
+                  package = entry["package"]
+                  flaw = found.setdefault((package["name"], package["version"]), {"ids": set(), "fixed": set()})
+                  for vulnerability in entry.get("vulnerabilities", []):
+                      flaw["ids"].add(vulnerability["id"])
+                      flaw["ids"].update(vulnerability.get("aliases", []))
+                      for affected in vulnerability.get("affected", []):
+                          if affected.get("package", {}).get("name") != package["name"]:
+                              continue
+                          for scope in affected.get("ranges", []):
+                              for event in scope.get("events", []):
+                                  if "fixed" in event:
+                                      flaw["fixed"].add(event["fixed"])
+
+          open_issues = json.loads(gh("issue", "list", "--label", "security", "--state", "open", "--limit", "200",
+                                      "--json", "number,title"))
+          by_title = {issue["title"]: issue["number"] for issue in open_issues}
+          wanted = set()
+          for (name, version), flaw in sorted(found.items()):
+              title = f"Known flaw: {name} {version}"
+              wanted.add(title)
+              body = "\n".join([
+                  f"{name} {version} is reported by the daily scan.",
+                  "",
+                  "Flaws: " + ", ".join(sorted(flaw["ids"])),
+                  "Fixed in: " + (", ".join(sorted(flaw["fixed"])) or "no fixed version listed"),
+              ])
+              if title in by_title:
+                  gh("issue", "edit", str(by_title[title]), "--body", body)
+              else:
+                  gh("issue", "create", "--title", title, "--body", body, "--label", "security")
+          for title, number in by_title.items():
+              if title not in wanted:
+                  gh("issue", "close", str(number), "--comment", "No longer reported by the daily scan.")
+          print(f"{len(wanted)} flawed packages, {len(by_title)} issues were open")
+          PY

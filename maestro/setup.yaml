@@ -4,10 +4,9 @@ appId: com.yaz.store.debug
 ---
 - launchApp:
     stopApp: true
-- assertVisible: "Welcome to Store"
+- assertVisible: "Installs and updates our apps"
 - assertVisible: "Install apps"
 - assertVisible: "Notifications"
-- assertVisible: "Let Store update your apps"
 - tapOn: "Start"
-- assertNotVisible: "Welcome to Store"
+- assertNotVisible: "Installs and updates our apps"
 - assertVisible: "Settings"

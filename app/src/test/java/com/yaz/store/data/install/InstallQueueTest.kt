@@ -1,8 +1,10 @@
 package com.yaz.store.data.install
 
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import com.yaz.store.core.apk.ApkInfo
 import com.yaz.store.core.install.InstallFailure
+import com.yaz.store.core.install.InstallMessages
 import com.yaz.store.core.install.InstallOrigin
 import com.yaz.store.core.install.InstallRequest
 import com.yaz.store.core.install.InstallState
@@ -215,7 +217,8 @@ class InstallQueueTest {
         settled("com.yaz.alpha")
         val job = job("com.yaz.alpha")!!
         assertEquals(JobStep.FAILED, job.step)
-        assertEquals(StoreChecks.SUM_WRONG, job.why)
+        assertEquals("The file was not the release's", job.why)
+        assertEquals(StoreChecks.SUM_WRONG, job.detail)
         assertEquals(0, backend.inspected.get())
         assertTrue(backend.installs.isEmpty())
         noFilesLeft()
@@ -226,7 +229,8 @@ class InstallQueueTest {
         backend.sumsFor = { "$goodSum  another.apk\n" }
         queue.enqueue(entry("com.yaz.alpha"))
         settled("com.yaz.alpha")
-        assertEquals(StoreChecks.SUM_MISSING, job("com.yaz.alpha")!!.why)
+        assertEquals("The file was not the release's", job("com.yaz.alpha")!!.why)
+        assertEquals(StoreChecks.SUM_MISSING, job("com.yaz.alpha")!!.detail)
         assertEquals(0, backend.inspected.get())
         noFilesLeft()
     }
@@ -236,7 +240,9 @@ class InstallQueueTest {
         backend.inspectResult = { null }
         queue.enqueue(entry("com.yaz.alpha"))
         settled("com.yaz.alpha")
-        assertEquals(StoreChecks.UNREADABLE, job("com.yaz.alpha")!!.why)
+        // The plain line on the row, the check's own sentences only in the copied details.
+        assertEquals("The installation could not be done", job("com.yaz.alpha")!!.why)
+        assertEquals(StoreChecks.UNREADABLE, job("com.yaz.alpha")!!.detail)
         assertTrue(backend.installs.isEmpty())
         noFilesLeft()
     }
@@ -400,7 +406,7 @@ class InstallQueueTest {
         backend.sumsError = NetError(NetError.Kind.OFFLINE, message = "offline")
         queue.enqueue(entry("com.yaz.alpha"))
         settled("com.yaz.alpha")
-        assertEquals("No connection.", job("com.yaz.alpha")!!.why)
+        assertEquals("You are offline", job("com.yaz.alpha")!!.why)
         backend.sumsError = null
         queue.enqueue(entry("com.yaz.beta"))
         settled("com.yaz.beta")
@@ -477,13 +483,70 @@ class InstallQueueTest {
         assertEquals(0, queued.get())
     }
 
-    @Test
-    fun `the phone's own refusal is shown as the entry's reason`() {
-        backend.installOutcome = { _, _ -> InstallState.Failed(InstallFailure("There is not enough storage space.")) }
+    /** Android's answer through the kit's own InstallMessages.failure, so status and code are filled as on a phone. */
+    private fun failsWith(status: Int, text: String?): InstallJob {
+        backend.installOutcome = { _, _ -> InstallState.Failed(InstallMessages.failure(status, text)) }
         queue.enqueue(entry("com.yaz.alpha"))
         settled("com.yaz.alpha")
-        assertEquals("There is not enough storage space.", job("com.yaz.alpha")!!.why)
+        return job("com.yaz.alpha")!!
+    }
+
+    // https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/core/Errors.kt#InstallError
+    // uiErrorMessage: the coarse status or the legacy code in one plain line, Android's own text kept for Copy.
+    @Test
+    fun `no room on the phone says so plainly`() {
+        val job = failsWith(PackageInstaller.STATUS_FAILURE_STORAGE, "INSTALL_FAILED_INSUFFICIENT_STORAGE: Failed to allocate")
+        assertEquals("Not enough storage space", job.why)
+        assertTrue(job.detail!!.contains("INSTALL_FAILED_INSUFFICIENT_STORAGE"))
         noFilesLeft()
+    }
+
+    @Test
+    fun `a conflict says so plainly`() {
+        val job = failsWith(PackageInstaller.STATUS_FAILURE_CONFLICT, "INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match")
+        assertEquals("It conflicts with another app", job.why)
+        assertTrue(job.detail!!.contains("INSTALL_FAILED_UPDATE_INCOMPATIBLE"))
+    }
+
+    @Test
+    fun `a newer version installed says so plainly`() {
+        val job = failsWith(PackageInstaller.STATUS_FAILURE_INCOMPATIBLE, "INSTALL_FAILED_VERSION_DOWNGRADE: Downgrade detected")
+        assertEquals("A newer version is already installed", job.why)
+        assertTrue(job.detail!!.contains("INSTALL_FAILED_VERSION_DOWNGRADE"))
+    }
+
+    @Test
+    fun `android blocking the install says so plainly`() {
+        assertEquals("Android blocked the install", failsWith(PackageInstaller.STATUS_FAILURE_BLOCKED, null).why)
+    }
+
+    @Test
+    fun `any other failure keeps the kit's line, never a code`() {
+        val invalid = InstallMessages.failure(PackageInstaller.STATUS_FAILURE_INVALID, null).message
+        assertEquals(invalid.removeSuffix("."), failsWith(PackageInstaller.STATUS_FAILURE_INVALID, null).why)
+        queue.dismiss("com.yaz.alpha")
+        val unknown = failsWith(PackageInstaller.STATUS_FAILURE, "INSTALL_FAILED_SOMETHING_NEW: details")
+        assertFalse(unknown.why!!.contains("INSTALL_"))
+        assertTrue(unknown.detail!!.contains("INSTALL_FAILED_SOMETHING_NEW"))
+    }
+
+    // https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/core/PkgInstallerStatusReceiver.kt#onReceive
+    // It returns on STATUS_FAILURE_ABORTED: the person's own No tells nothing and leaves no failed entry.
+    @Test
+    fun `the person's own no ends the entry silently`() {
+        backend.installOutcome = { _, _ -> InstallState.Failed(InstallMessages.failure(PackageInstaller.STATUS_FAILURE_ABORTED, null)) }
+        queue.enqueue(entry("com.yaz.alpha"))
+        runBlocking { withTimeout(5_000) { queue.jobs.first { list -> list.none { it.entry.packageName == "com.yaz.alpha" } } } }
+        assertEquals(null, job("com.yaz.alpha"))
+        noFilesLeft()
+    }
+
+    @Test
+    fun `a failure without a status is never silent`() {
+        backend.installOutcome = { _, _ -> InstallState.Failed(InstallFailure("The installation was cancelled.")) }
+        queue.enqueue(entry("com.yaz.alpha"))
+        settled("com.yaz.alpha")
+        assertEquals(JobStep.FAILED, job("com.yaz.alpha")!!.step)
     }
 
     @Test

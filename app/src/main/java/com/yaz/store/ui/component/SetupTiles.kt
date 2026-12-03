@@ -1,12 +1,20 @@
 package com.yaz.store.ui.component
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -15,7 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -48,10 +55,10 @@ import androidx.compose.ui.unit.dp
  */
 
 /**
- * One thing to settle: an icon, a short [name], its [state] on the second line, and in [summary] what a long press
- * explains. [done] is read from the system by the screen; [required] steps hold the guide's button back, the others
- * are offered. [error] draws the state in the error colour, [progress] (0..1) a wavy progress under it (a download).
- * A tap runs [onClick].
+ * One thing to settle: an icon, a short [name], its [state] on the second line, [summary] its one line (no pane shows
+ * it: the tile shows its state). [done] is read from the system by the screen; [required] steps hold the guide's button
+ * back, the others are offered. [error] draws the state in the error colour, [progress] (0..1) a wavy progress under it
+ * (a download). A tap or a long press runs [onClick].
  * Ported from FlorisStep (id, title, content) of
  * https://github.com/florisboard/florisboard/blob/main/lib/compose/src/main/kotlin/org/florisboard/lib/compose/FlorisStepLayout.kt#FlorisStep
  */
@@ -66,7 +73,10 @@ class SetupTile(
     val required: Boolean,
     val error: Boolean = false,
     val progress: Float? = null,
-    val onClick: () -> Unit
+    val onClick: () -> Unit,
+    // A menu opened by the tile: composed in a Box around it, so its popup anchors to the tile (GlassMenu, as the feed
+    // pill's menu to its pill). Null for a tile without one.
+    val menu: (@Composable () -> Unit)? = null
 )
 
 /**
@@ -93,27 +103,31 @@ fun List<SetupTile>.leftText(): String = if (left() == 0) "All set" else "${left
 /**
  * The tiles of the guide, in equal cells laid out exactly as SettingsTileGrid (the same columns rule: at least
  * 160 dp and the widest word of the names, from 1 to 4; one size for all the names, rememberGroupLabelSize; the
- * tiles of a row as tall as the tallest; 12 dp between them; a last row not full is centred). A tap runs the tile's
- * own action, a long press calls [onExplain]. The grid is SettingsTileGrid of
+ * tiles of a row as tall as the tallest; 12 dp between them; a last row not full is centred). A tap or a long press
+ * runs the tile's own action (TileFace). The grid is SettingsTileGrid of
  * https://github.com/213YaZ786/SMS/blob/main/app/src/main/java/com/yaz/sms/ui/component/SettingsTiles.kt#SettingsTileGrid
  * (our shared copy, itself AOSP SystemUI's TileLayout), the steps listed in order as FlorisStepLayout does.
  */
 @Composable
-fun SetupTileGrid(tiles: List<SetupTile>, onExplain: (SetupTile) -> Unit) {
+fun SetupTileGrid(tiles: List<SetupTile>) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         val style = MaterialTheme.typography.labelLarge
         val measurer = rememberTextMeasurer()
         val density = LocalDensity.current
+        // The widest word measured at the floor the names may shrink to (ReadableMinSize at the current font scale), as
+        // SettingsTileGrid since cf32dc3: the columns never count on a size under it, so "Notifications" gets fewer
+        // columns at the 200 % font, never a cut.
         val wordPx = remember(tiles.map { it.name }, style, density) {
             tiles.maxOfOrNull { tile ->
                 tile.name.split(' ').filter { it.isNotEmpty() }
-                    .maxOfOrNull { measurer.measure(it, style, softWrap = false, maxLines = 1).size.width } ?: 0
+                    .maxOfOrNull { measurer.measure(it, style.copy(fontSize = ReadableMinSize), softWrap = false, maxLines = 1).size.width } ?: 0
             } ?: 0
         }
         // The tile's own padding is 12 dp each side.
         val wordNeed = with(density) { wordPx.toDp() } + 24.dp
         val cellMin = maxOf(160.dp, wordNeed)
         val fit = (maxWidth / cellMin).toInt()
+        // Two columns whenever the widest word fits in half the width; fewer only when it does not.
         val columns = (if (fit < 2 && (maxWidth - 12.dp) / 2 >= wordNeed) 2 else fit).coerceIn(1, 4)
         val cell = (maxWidth - 12.dp * (columns - 1)) / columns
         val nameSize = rememberGroupLabelSize(tiles.map { it.name }, style, cell - 24.dp)
@@ -125,7 +139,16 @@ fun SetupTileGrid(tiles: List<SetupTile>, onExplain: (SetupTile) -> Unit) {
                 ) {
                     row.forEach { tile ->
                         val tileModifier = Modifier.width(cell).fillMaxHeight()
-                        SetupTileView(tile, nameSize, tileModifier) { onExplain(tile) }
+                        val menu = tile.menu
+                        if (menu == null) {
+                            SetupTileView(tile, nameSize, tileModifier)
+                        } else {
+                            // The box around the tile is the popup's anchor.
+                            Box(tileModifier) {
+                                SetupTileView(tile, nameSize, Modifier.fillMaxSize())
+                                menu()
+                            }
+                        }
                     }
                 }
             }
@@ -141,10 +164,13 @@ fun SetupTileGrid(tiles: List<SetupTile>, onExplain: (SetupTile) -> Unit) {
  * https://github.com/213YaZ786/SMS/blob/main/app/src/main/java/com/yaz/sms/ui/component/SettingsTiles.kt#ActionTileView
  */
 @Composable
-private fun SetupTileView(tile: SetupTile, nameSize: TextUnit, modifier: Modifier = Modifier, onExplain: () -> Unit) {
+private fun SetupTileView(tile: SetupTile, nameSize: TextUnit, modifier: Modifier = Modifier) {
     val haptics = rememberHaptics()
     val status = if (tile.done) "Done" else if (tile.required) "Required" else "Optional"
     val progress = tile.progress
+    // The last reading, shown while the progress leaves.
+    val lastProgress = remember { floatArrayOf(0f) }
+    if (progress != null) lastProgress[0] = progress
     TileFace(
         nameSize = nameSize,
         icon = tile.icon,
@@ -152,14 +178,11 @@ private fun SetupTileView(tile: SetupTile, nameSize: TextUnit, modifier: Modifie
         state = tile.state,
         on = tile.done,
         modifier = modifier,
-        dimmed = false,
+        // A long press does what the tap does, as QSTileImpl.longClick opens the setting itself (TileFace runs it):
+        // https://github.com/LineageOS/android_frameworks_base/blob/lineage-23.0/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSTileImpl.java#longClick
         onClick = {
             haptics.tick()
             tile.onClick()
-        },
-        onLongClick = {
-            haptics.firm()
-            onExplain()
         },
         semantics = {
             contentDescription = tile.title
@@ -167,12 +190,24 @@ private fun SetupTileView(tile: SetupTile, nameSize: TextUnit, modifier: Modifie
             stateDescription = "${tile.state.replace('\n', ' ')}, $status"
         },
         stateColor = if (tile.error) MaterialTheme.colorScheme.error else null,
-        below = when {
-            progress != null -> ({ SetupProgress(progress) })
-            tile.done -> ({
-                Icon(SetupCheck, contentDescription = null, tint = LocalContentColor.current, modifier = Modifier.padding(top = 4.dp).size(18.dp))
-            })
-            else -> null
+        // The progress, the check and nothing are one animated slot: the tile no longer jumps in height when a
+        // download ends, the two fade through and the size follows without clipping (SizeTransform(clip = false)).
+        // https://github.com/androidx/androidx/blob/androidx-main/compose/animation/animation/samples/src/main/java/androidx/compose/animation/samples/AnimatedContentSamples.kt#SimpleAnimatedContentSample
+        below = {
+            AnimatedContent(
+                targetState = if (progress != null) 1 else if (tile.done) 2 else 0,
+                transitionSpec = {
+                    (fadeIn(tween(110, delayMillis = 90)) togetherWith fadeOut(tween(90)))
+                        .using(SizeTransform(clip = false))
+                },
+                label = "setupBelow"
+            ) { kind ->
+                when (kind) {
+                    1 -> SetupProgress(progress ?: lastProgress[0])
+                    2 -> Icon(SetupCheck, contentDescription = null, tint = LocalContentColor.current, modifier = Modifier.padding(top = 4.dp).size(18.dp))
+                    else -> Unit
+                }
+            }
         }
     )
 }
@@ -187,20 +222,6 @@ private fun SetupTileView(tile: SetupTile, nameSize: TextUnit, modifier: Modifie
 private fun SetupProgress(progress: Float) {
     val shown by animateFloatAsState(progress, WavyProgressDefaults.ProgressAnimationSpec, label = "setupProgress")
     LinearWavyProgress(progress = { shown }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
-}
-
-/**
- * A tile's long press: the step's full name and what it does, Done to close. Ported from InfoDialog of
- * https://github.com/213YaZ786/SMS/blob/main/app/src/main/java/com/yaz/sms/ui/component/SettingsTiles.kt#InfoDialog
- */
-@Composable
-fun SetupTileDialog(tile: SetupTile, onDismiss: () -> Unit) {
-    ZoneAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(tile.title) },
-        text = { Text(tile.summary, color = MaterialTheme.colorScheme.onSurfaceVariant) },
-        confirmButton = { BoldButton(onClick = onDismiss) { Text("Done") } }
-    )
 }
 
 /** The check under a finished step: Material Symbols' check (Apache-2.0), drawn here so no app needs its own icon. */

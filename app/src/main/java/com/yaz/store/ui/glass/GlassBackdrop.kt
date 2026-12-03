@@ -16,10 +16,9 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -34,7 +33,9 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import kotlin.math.roundToInt
 
@@ -100,17 +101,49 @@ private class GlassSourceNode(var backdrop: GlassBackdrop, var look: GlassLook) 
 }
 
 /**
- * A control floating over [backdrop], in glass: what lies under it, bent
- * near its edges and barely frosted, in [tint], with the rim light. No
- * shadow. Below Android 13 the lens is left out: frosted glass and the rim.
+ * Material 3's elevation levels, for the floating panes' resting shadow by role
+ * (Suite U19, 2026-12-03): Level3 a FAB, the search capsule, a dialog; Level2 a
+ * floating toolbar (the dock), a menu; Level0 zones, cards, tiles, rows, buttons.
  */
+// https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/ElevationTokens.kt#Level3
+object ElevationTokens {
+    val Level0: Dp = 0.0.dp
+    val Level1: Dp = 1.0.dp
+    val Level2: Dp = 3.0.dp
+    val Level3: Dp = 6.0.dp
+    val Level4: Dp = 8.0.dp
+    val Level5: Dp = 12.0.dp
+}
+
+/**
+ * A control floating over [backdrop], in glass: what lies under it, bent
+ * near its edges and barely frosted, in [tint], inside its shape only: no rim,
+ * bevel or glass shadow (Suite U19, 2026-12-03). [shadowElevation] is
+ * Material's resting elevation for the control's role (ElevationTokens), drawn
+ * as Material's Surface draws it, under the opaque body. Below Android 13 the
+ * lens is left out: frosted glass.
+ */
+// https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Surface.kt#Surface
+// Port of Surface's private Modifier.surface: the graphics layer's shadowElevation in the shape, clip false; its
+// border is not ported (the glass draws none, Suite U19), its background and clip are the glass body below.
 fun Modifier.glassFloating(
     backdrop: GlassBackdrop,
     shape: Shape,
     look: GlassLook,
     tint: Color = look.floatTint,
-    lens: Float = 1f
-): Modifier = this then GlassFloatingElement(backdrop, shape, look, tint, lens)
+    lens: Float = 1f,
+    shadowElevation: Dp = ElevationTokens.Level0
+): Modifier = this.then(
+    if (shadowElevation > 0.dp) {
+        Modifier.graphicsLayer {
+            this.shadowElevation = shadowElevation.toPx()
+            this.shape = shape
+            clip = false
+        }
+    } else {
+        Modifier
+    }
+) then GlassFloatingElement(backdrop, shape, look, tint, lens)
 
 private data class GlassFloatingElement(
     val backdrop: GlassBackdrop,
@@ -138,6 +171,7 @@ private class GlassFloatingNode(
     private var position = Offset.Zero
     private var layer: GraphicsLayer? = null
     private var shader: Any? = null
+    private var quietShader: Any? = null
     private var effectKey: Any? = null
     private var shaderFailed = false
 
@@ -171,42 +205,82 @@ private class GlassFloatingNode(
             }
         }
         val radius = cornerRadius(outline)
-        val key = listOf(area, radius, tint, lens, look.dark, density, look.quiet)
+        val radii = cornerRadii(outline)
+        val key = listOf(area, radius, radii.toList(), tint, lens, look.dark, density, look.quiet)
         if (key != effectKey) {
-            own.renderEffect = runCatching { effect(area, margin.toFloat(), radius) }
+            own.renderEffect = runCatching { effect(area, margin.toFloat(), radius, radii) }
                 .onFailure { shaderFailed = true; android.util.Log.w("Glass", "lens failed", it) }
                 .getOrNull()
             effectKey = key
         }
-        // The zones' soft shadow (GlassZone), so a round action over the white of the ground still shows
-        // as glass (the user, 2026-10-28: "on dirait pas du liquid glass"), as iOS 26's buttons keep theirs.
-        // Quiet glass has no shadow (Haze's materials, https://github.com/chrisbanes/haze/blob/main/haze-materials/src/commonMain/kotlin/dev/chrisbanes/haze/blur/materials/HazeMaterials.kt;
-        // the long press menu's pane, dialogGlass; the user, 2026-11-01).
-        if (!look.quiet) drawIntoCanvas { canvas ->
-            val paint = androidx.compose.ui.graphics.Paint().apply { color = look.ground }
-            paint.asFrameworkPaint().setShadowLayer(10f * density, 0f, 3.5f * density, android.graphics.Color.argb(if (look.dark) 110 else 34, 0, 0, 0))
-            canvas.drawOutline(outline, paint)
-        }
+        // No glass shadow and no rim (Suite U19): the resting shadow is Material's, by role (shadowElevation).
         clipPath(Path().apply { addOutline(outline) }) {
             translate(-margin.toFloat(), -margin.toFloat()) { drawLayer(own) }
         }
-        if (look.quiet) {
-            // The blurred layer, one flat tint, the hairline (as dialogGlass).
+        if (look.quiet || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || shaderFailed) {
+            // The layer with its colour controls, blur and lens, DialogContent's flat tint (onDrawSurface).
             drawOutline(outline, tint)
-            drawOutline(outline, rimBrush(look, size.height), style = Stroke(width = 1.4f * density))
-        } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || shaderFailed) {
-            drawOutline(outline, tint)
-            drawOutline(outline, rimBrush(look, size.height), style = Stroke(width = 1.2f * density))
         }
         drawContent()
     }
 
-    private fun ContentDrawScope.effect(area: IntSize, margin: Float, radius: Float): androidx.compose.ui.graphics.RenderEffect {
+    private fun ContentDrawScope.effect(area: IntSize, margin: Float, radius: Float, cornerRadii: FloatArray): androidx.compose.ui.graphics.RenderEffect {
         if (look.quiet) {
-            // Only the blur, at the dialog's BlurBehind radii (Haze's materials, https://github.com/chrisbanes/haze/blob/main/haze-materials/src/commonMain/kotlin/dev/chrisbanes/haze/blur/materials/HazeMaterials.kt;
-            // the long press menu's pane, dialogGlass; the user, 2026-11-01): no lens.
-            val r = (if (look.dark) 8f else 16f) * density
-            return RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP).asComposeRenderEffect()
+            // Kyant0's dialog, effects in DialogContent's order, each over the previous one as BackdropEffectScope
+            // does: colorControls innermost, then blur, then the lens outermost.
+            // https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/destinations/DialogContent.kt#DialogContent
+            // not ported: DialogContent (its scaffold, title, text and buttons are the app's own; its effects, tint and shape come over)
+            var renderEffect: RenderEffect? = null
+            val padding = margin
+            val size = Size(area.width - 2 * padding, area.height - 2 * padding)
+
+            // https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/backdrop/src/commonMain/kotlin/com/kyant/backdrop/effects/ColorFilter.kt#colorControls
+            fun colorControls(brightness: Float = 0f, contrast: Float = 1f, saturation: Float = 1f) {
+                if (brightness == 0f && contrast == 1f && saturation == 1f) {
+                    return
+                }
+
+                val colorFilter = colorControlsColorFilter(brightness, contrast, saturation)
+                renderEffect = renderEffect?.let { RenderEffect.createColorFilterEffect(colorFilter, it) }
+                    ?: RenderEffect.createColorFilterEffect(colorFilter)
+            }
+
+            // https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/backdrop/src/commonMain/kotlin/com/kyant/backdrop/effects/Blur.kt#blur
+            fun blur(radius: Float, edgeTreatment: Shader.TileMode = Shader.TileMode.CLAMP) {
+                if (radius <= 0f) return
+                renderEffect = renderEffect?.let { RenderEffect.createBlurEffect(radius, radius, it, edgeTreatment) }
+                    ?: RenderEffect.createBlurEffect(radius, radius, edgeTreatment)
+            }
+
+            // https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/backdrop/src/commonMain/kotlin/com/kyant/backdrop/effects/Lens.kt#lens
+            // not ported: RoundedRectRefractionWithDispersionShaderString (Kyant0's dialog passes chromaticAberration false);
+            // not ported: lens's padding reduction and its shape switch (our margin is fixed, cornerRadii(outline) takes any outline)
+            fun lens(refractionHeight: Float, refractionAmount: Float, depthEffect: Boolean = false) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || shaderFailed) return
+                if (refractionHeight <= 0f || refractionAmount <= 0f) return
+                // A shader the phone's engine refuses leaves colour controls and blur, never a crash.
+                val shader = (quietShader as? RuntimeShader) ?: runCatching { RuntimeShader(QUIET_LENS_AGSL) }
+                    .onFailure { shaderFailed = true; android.util.Log.w("Glass", "lens shader refused", it) }
+                    .getOrNull()?.also { quietShader = it } ?: return
+                shader.apply {
+                    setFloatUniform("size", size.width, size.height)
+                    setFloatUniform("offset", -padding, -padding)
+                    setFloatUniform("cornerRadii", cornerRadii)
+                    setFloatUniform("refractionHeight", refractionHeight)
+                    setFloatUniform("refractionAmount", -refractionAmount)
+                    setFloatUniform("depthEffect", if (depthEffect) 1f else 0f)
+                }
+                val effect = RenderEffect.createRuntimeShaderEffect(shader, "content")
+                renderEffect = renderEffect?.let { RenderEffect.createChainEffect(effect, it) } ?: effect
+            }
+
+            colorControls(
+                brightness = if (look.dark) 0f else 0.2f,
+                saturation = 1.5f
+            )
+            blur(if (look.dark) 8f * density else 16f * density)
+            lens(24f * density, 48f * density, depthEffect = true)
+            return renderEffect!!.asComposeRenderEffect()
         }
         val frost = RenderEffect.createBlurEffect(2f * density, 2f * density, Shader.TileMode.CLAMP)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return frost.asComposeRenderEffect()
@@ -225,6 +299,106 @@ private class GlassFloatingNode(
         return RenderEffect.createChainEffect(lensing, frost).asComposeRenderEffect()
     }
 }
+
+// https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/backdrop/src/commonMain/kotlin/com/kyant/backdrop/effects/ColorFilter.kt#colorControlsColorFilter
+// not ported: colorFilter, opacity, colorControls, vibrancy (DialogContent's colorControls is applied in effect() below)
+private fun colorControlsColorFilter(
+    brightness: Float = 0f,
+    contrast: Float = 1f,
+    saturation: Float = 1f
+): android.graphics.ColorFilter {
+    val invSat = 1f - saturation
+    val r = 0.213f * invSat
+    val g = 0.715f * invSat
+    val b = 0.072f * invSat
+
+    val c = contrast
+    val t = (0.5f - c * 0.5f + brightness) * 255f
+    val s = saturation
+
+    val cr = c * r
+    val cg = c * g
+    val cb = c * b
+    val cs = c * s
+
+    val colorMatrix = android.graphics.ColorMatrix(
+        floatArrayOf(
+            cr + cs, cg, cb, 0f, t,
+            cr, cg + cs, cb, 0f, t,
+            cr, cg, cb + cs, 0f, t,
+            0f, 0f, 0f, 1f, 0f
+        )
+    )
+    return android.graphics.ColorMatrixColorFilter(colorMatrix)
+}
+
+// Kyant0/AndroidLiquidGlass (Apache-2.0), backdrop/src/commonMain/kotlin/com/kyant/backdrop/internal/Shaders.kt:
+// RoundedRectSDF and RoundedRectRefractionShaderString, as they are.
+// https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/backdrop/src/commonMain/kotlin/com/kyant/backdrop/internal/Shaders.kt#RoundedRectRefractionShaderString
+// not ported: RoundedRectRefractionWithDispersionShaderString (Kyant0's dialog passes chromaticAberration false),
+// DefaultHighlightShaderString and the other highlight shaders (no rim or highlight on our glass, Suite U19)
+private const val RoundedRectSDF = """
+float radiusAt(float2 coord, float4 radii) {
+    if (coord.x >= 0.0) {
+        if (coord.y <= 0.0) return radii.y;
+        else return radii.z;
+    } else {
+        if (coord.y <= 0.0) return radii.x;
+        else return radii.w;
+    }
+}
+
+float sdRoundedRect(float2 coord, float2 halfSize, float radius) {
+    float2 cornerCoord = abs(coord) - (halfSize - float2(radius));
+    float outside = length(max(cornerCoord, 0.0)) - radius;
+    float inside = min(max(cornerCoord.x, cornerCoord.y), 0.0);
+    return outside + inside;
+}
+
+float2 gradSdRoundedRect(float2 coord, float2 halfSize, float radius) {
+    float2 cornerCoord = abs(coord) - (halfSize - float2(radius));
+    if (cornerCoord.x >= 0.0 || cornerCoord.y >= 0.0) {
+        return sign(coord) * normalize(max(cornerCoord, 0.0));
+    } else {
+        float gradX = step(cornerCoord.y, cornerCoord.x);
+        return sign(coord) * float2(gradX, 1.0 - gradX);
+    }
+}"""
+
+private const val QUIET_LENS_AGSL = """
+uniform shader content;
+
+uniform float2 size;
+uniform float2 offset;
+uniform float4 cornerRadii;
+uniform float refractionHeight;
+uniform float refractionAmount;
+uniform float depthEffect;
+
+""" + RoundedRectSDF + """
+
+float circleMap(float x) {
+    return 1.0 - sqrt(1.0 - x * x);
+}
+
+half4 main(float2 coord) {
+    float2 halfSize = size * 0.5;
+    float2 centeredCoord = (coord + offset) - halfSize;
+    float radius = radiusAt(coord, cornerRadii);
+
+    float sd = sdRoundedRect(centeredCoord, halfSize, radius);
+    if (-sd >= refractionHeight) {
+        return content.eval(coord);
+    }
+    sd = min(sd, 0.0);
+
+    float d = circleMap(1.0 - -sd / refractionHeight) * refractionAmount;
+    float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
+    float2 grad = normalize(gradSdRoundedRect(centeredCoord, halfSize, gradRadius) + depthEffect * normalize(centeredCoord));
+
+    float2 refractedCoord = coord + d * grad;
+    return content.eval(refractedCoord);
+}"""
 
 private const val LENS_AGSL = """
     uniform shader content;
@@ -249,7 +423,6 @@ private const val LENS_AGSL = """
         float2 src = centre + q * (1.0 - 0.05 * lens) - n * k * lens * 20.0 * dpr;
         half4 s = content.eval(src);
         half3 c = mix(s.rgb, tint.rgb, tint.a);
-        c = lightGlass(c, rimLight(depth, highlightNormal(q, b, float4(radius)), dpr, dark, 0.0, min(b.x, b.y)), dark);
         return half4(c, 1.0);
     }
 """

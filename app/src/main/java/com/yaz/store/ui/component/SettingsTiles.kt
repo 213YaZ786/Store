@@ -6,7 +6,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,15 +34,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
@@ -86,8 +86,9 @@ sealed interface SettingsTile {
 
 /**
  * A setting that is only a switch, shown as a tile. [name] is the short name on the tile, [title] the full
- * one (TalkBack, the dialog), [summary] the explanation the long press shows. A tile that [enabled] is false
- * depends on another setting: it shows, dimmed, and does not toggle.
+ * one (TalkBack), [summary] its one line (the tile shows its state, never the summary). A tap or a long press
+ * toggles it. A tile that [enabled] is false depends on another setting that is off: it is not drawn at all
+ * (isVisible), as iOS's Settings hides what another setting turns off.
  */
 class SettingsSwitchTile(
     override val id: String,
@@ -97,13 +98,16 @@ class SettingsSwitchTile(
     override val summary: String,
     val checked: Boolean,
     val enabled: Boolean = true,
+    // The second line in place of On / Off (QSTileViewImpl's secondaryLabel, the tile state's text); null keeps On / Off.
+    val stateText: String? = null,
     val onChange: (Boolean) -> Unit
 ) : SettingsTile
 
 /**
  * A setting that opens a choice, a page or a link, shown as a tile: [value] is its current value, the second
- * line (Quick Settings' secondary label, AOSP SystemUI QSTileViewImpl); [summary] the full text a long press
- * shows. Without [onClick] (the version) a tap shows the summary too. [iconTint] colours the icon (Dialer's
+ * line (Quick Settings' secondary label, AOSP SystemUI QSTileViewImpl). A tap or a long press runs [onClick].
+ * Without [onClick] (the version, Thanks) it is no tile: [title] and, under it, [summary] are drawn as text on the
+ * page after the section's tiles (SettingsTileText), no zone, no tap. [iconTint] colours the icon (Dialer's
  * SIM protection level).
  */
 class SettingsActionTile(
@@ -271,6 +275,19 @@ fun SettingsSectionTitle(title: String) {
 }
 
 /**
+ * Whether a tile is drawn, androidx Preference's isVisible: a preference that depends on another follows it
+ * (onDependencyChanged sets mDependencyMet from the other's shouldDisableDependents, so isEnabled turns false). The
+ * preference library keeps it dimmed; iOS's Settings hides it, and so does this grid (the user, 2026-12-02): a switch
+ * tile whose dependency is not met ([SettingsSwitchTile.enabled] false) is visible false, left out of the grid as
+ * setVisible(false) leaves a preference out of the adapter, so the rows are laid out without it.
+ * https://github.com/androidx/androidx/blob/androidx-main/preference/preference/src/main/java/androidx/preference/Preference.java#onDependencyChanged
+ * https://github.com/androidx/androidx/blob/androidx-main/preference/preference/src/main/java/androidx/preference/Preference.java#setVisible
+ * not ported: onDependencyChanged's notifyDependencyChange and notifyChanged (the app gives every tile its state at each
+ * composition, so nothing is told: the grid is drawn again), setVisible's mListener (the same)
+ */
+internal fun SettingsTile.isVisible(): Boolean = this !is SettingsSwitchTile || enabled
+
+/**
  * The tiles of a section, in equal cells, 2 columns on a phone upright, 3 then 4 as the
  * room grows (a cell is at least 160 dp, and at least the widest word of the names plus the tile's
  * padding, measured at the current font scale and language, so a 200 % font or a long German word
@@ -280,63 +297,80 @@ fun SettingsSectionTitle(title: String) {
  * The word is measured with TextMeasurer
  * (https://developer.android.com/develop/ui/compose/text/measure-text-layout).
  * A last row that is not full is centred, so no side is left empty.
+ * Only the visible tiles take a cell (isVisible: a tile another setting turns off is not there, the rows balanced
+ * without it), and only those that act (isSelectable); a tile with nothing to open follows the grid as the page's
+ * text (SettingsTileText). A tap or a long press does what the tile does.
  */
 @Composable
-fun SettingsTileGrid(tiles: List<SettingsTile>, onExplain: (SettingsTile) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        val style = MaterialTheme.typography.labelLarge
-        val measurer = rememberTextMeasurer()
-        val density = LocalDensity.current
-        val wordPx = remember(tiles.map { it.name }, style, density) {
-            tiles.maxOfOrNull { tile ->
-                tile.name.split(' ').filter { it.isNotEmpty() }
-                    .maxOfOrNull { measurer.measure(it, style, softWrap = false, maxLines = 1).size.width } ?: 0
-            } ?: 0
-        }
-        // The tile's own padding is 12 dp each side.
-        val wordNeed = with(density) { wordPx.toDp() } + 24.dp
-        val cellMin = maxOf(160.dp, wordNeed)
-        val fit = (maxWidth / cellMin).toInt()
-        // Two columns whenever the widest word fits in half the width, as before; fewer only when it does not.
-        val columns = (if (fit < 2 && (maxWidth - 12.dp) / 2 >= wordNeed) 2 else fit).coerceIn(1, 4)
-        // The cell is a column's share of the width, whatever the row holds.
-        val cell = (maxWidth - 12.dp * (columns - 1)) / columns
-        // One size for the names of the whole section, from the cell's text width (the tile's padding is 12 dp
-        // each side): rememberGroupLabelSize, the ladder of TextAutoSize.StepBased asked of the section at once.
-        val nameSize = rememberGroupLabelSize(tiles.map { it.name }, style, cell - 24.dp)
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            tiles.chunked(columns).forEach { row ->
-                // The tiles of a row are as tall as the tallest (a value on two lines).
-                Row(
-                    Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
-                ) {
-                    row.forEach { tile ->
-                        val tileModifier = Modifier.width(cell).fillMaxHeight()
-                        when (tile) {
-                            is SettingsSwitchTile -> SwitchTileView(tile, nameSize, tileModifier) { onExplain(tile) }
-                            is SettingsActionTile -> ActionTileView(tile, nameSize, tileModifier) { onExplain(tile) }
+fun SettingsTileGrid(tiles: List<SettingsTile>) {
+    val shown = tiles.filter { it.isVisible() }
+    val cells = shown.filter { it.isSelectable() }
+    Column(Modifier.fillMaxWidth()) {
+        if (cells.isNotEmpty()) BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            val style = MaterialTheme.typography.labelLarge
+            val measurer = rememberTextMeasurer()
+            val density = LocalDensity.current
+            // The widest word measured at the floor the names may shrink to (ReadableMinSize at the current font scale): the
+            // columns never count on a size under it, so a word that does not fit there gets fewer columns, never a cut.
+            val wordPx = remember(cells.map { it.name }, style, density) {
+                cells.maxOfOrNull { tile ->
+                    tile.name.split(' ').filter { it.isNotEmpty() }
+                        .maxOfOrNull { measurer.measure(it, style.copy(fontSize = ReadableMinSize), softWrap = false, maxLines = 1).size.width } ?: 0
+                } ?: 0
+            }
+            // The tile's own padding is 12 dp each side.
+            val wordNeed = with(density) { wordPx.toDp() } + 24.dp
+            val cellMin = maxOf(160.dp, wordNeed)
+            val fit = (maxWidth / cellMin).toInt()
+            // Two columns whenever the widest word fits in half the width, as before; fewer only when it does not.
+            val columns = (if (fit < 2 && (maxWidth - 12.dp) / 2 >= wordNeed) 2 else fit).coerceIn(1, 4)
+            // The cell is a column's share of the width, whatever the row holds.
+            val cell = (maxWidth - 12.dp * (columns - 1)) / columns
+            // One size for the names of the whole section, from the cell's text width (the tile's padding is 12 dp
+            // each side): rememberGroupLabelSize, the ladder of TextAutoSize.StepBased asked of the section at once.
+            val nameSize = rememberGroupLabelSize(cells.map { it.name }, style, cell - 24.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                cells.chunked(columns).forEach { row ->
+                    // The tiles of a row are as tall as the tallest (a value on two lines).
+                    Row(
+                        Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
+                    ) {
+                        row.forEach { tile ->
+                            val tileModifier = Modifier.width(cell).fillMaxHeight()
+                            when (tile) {
+                                is SettingsSwitchTile -> SwitchTileView(tile, nameSize, tileModifier)
+                                is SettingsActionTile -> ActionTileView(tile, nameSize, tileModifier)
+                            }
                         }
                     }
                 }
             }
         }
+        shown.filterIsInstance<SettingsActionTile>().filterNot { it.isSelectable() }.forEach { SettingsTileText(it) }
     }
 }
 
 /**
- * One switch as a tile of glass, as a Quick Settings tile: the icon over the name, the state under it,
- * a tap toggles, a long press opens the explanation. Android's QSTileViewImpl (icon, label, secondary
- * label; the long press for details; TalkBack reads a Switch, checked or not, with its state description),
+ * One switch as a tile of glass, as a Quick Settings tile: the icon over the name, the state under it.
+ * Android's QSTileViewImpl (icon, label, secondary label; TalkBack reads a Switch, checked or not, with its
+ * state description),
  * https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSTileViewImpl.kt
+ * A tap toggles and a long press toggles the same way (the user, 2026-12-02: a plain switch, no dialog), as
+ * QSTileImpl.click hands a tap to the tile's handleClick and handleSecondaryClick defaults to that same click
+ * (TileFace runs the long press). A tile another setting turns off is not drawn (isVisible), so every tile shown
+ * toggles.
+ * https://github.com/LineageOS/android_frameworks_base/blob/lineage-23.0/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSTileImpl.java#click
+ * not ported: click's metrics, UI event and QS logs and its falsing check (a tap in an app's own page), its message
+ * to the tile's handler (the toggle runs at once)
  * Active tiles are washed with the accent (ZoneSurface accent). The tap target is the transparent
  * inner area, as Modules' glass note asks; TalkBack gets a switch with its full name and its state.
  */
 @Composable
-private fun SwitchTileView(tile: SettingsSwitchTile, nameSize: TextUnit, modifier: Modifier = Modifier, onExplain: () -> Unit) {
+private fun SwitchTileView(tile: SettingsSwitchTile, nameSize: TextUnit, modifier: Modifier = Modifier) {
     val haptics = rememberHaptics()
     val on = tile.checked
-    val state = if (on) "On" else "Off"
+    val state = tile.stateText ?: if (on) "On" else "Off"
     TileFace(
         nameSize = nameSize,
         icon = tile.icon,
@@ -344,22 +378,15 @@ private fun SwitchTileView(tile: SettingsSwitchTile, nameSize: TextUnit, modifie
         state = state,
         on = on,
         modifier = modifier,
-        dimmed = !tile.enabled,
         onClick = {
-            if (tile.enabled) {
-                haptics.toggle(!on)
-                tile.onChange(!on)
-            }
-        },
-        onLongClick = {
-            haptics.firm()
-            onExplain()
+            haptics.toggle(!on)
+            tile.onChange(!on)
         },
         semantics = {
             contentDescription = tile.title
             role = Role.Switch
             toggleableState = ToggleableState(on)
-            stateDescription = if (tile.enabled) state else "$state, unavailable"
+            stateDescription = state
         }
     )
 }
@@ -367,11 +394,11 @@ private fun SwitchTileView(tile: SettingsSwitchTile, nameSize: TextUnit, modifie
 /**
  * One setting that opens something, as a tile of the same look: the icon, the name, its current value as the
  * second line (QSTileViewImpl's secondary label), never "On" and never in the accent: only a switch that is on
- * is. A tap does what the row's tap did, a long press shows the full text. TalkBack gets a button with the full
- * name and the value as its state.
+ * is. A tap or a long press does what the row's tap did ([SettingsActionTile.onClick]; the grid gives this view
+ * only a tile that has one, isSelectable). TalkBack gets a button with the full name and the value as its state.
  */
 @Composable
-private fun ActionTileView(tile: SettingsActionTile, nameSize: TextUnit, modifier: Modifier = Modifier, onExplain: () -> Unit) {
+private fun ActionTileView(tile: SettingsActionTile, nameSize: TextUnit, modifier: Modifier = Modifier) {
     val haptics = rememberHaptics()
     TileFace(
         nameSize = nameSize,
@@ -381,15 +408,9 @@ private fun ActionTileView(tile: SettingsActionTile, nameSize: TextUnit, modifie
         state = tile.value,
         on = false,
         modifier = modifier,
-        dimmed = false,
         onClick = {
             haptics.tick()
-            val open = tile.onClick
-            if (open != null) open() else onExplain()
-        },
-        onLongClick = {
-            haptics.firm()
-            onExplain()
+            tile.onClick?.invoke()
         },
         semantics = {
             contentDescription = tile.title
@@ -401,12 +422,18 @@ private fun ActionTileView(tile: SettingsActionTile, nameSize: TextUnit, modifie
 
 /**
  * The look of a tile, a Quick Settings tile: the icon over the name, the state or value under it on one or
- * two lines. Android's QSTileViewImpl (icon, label, secondary label; the long press for details),
+ * two lines. Android's QSTileViewImpl (icon, label, secondary label),
  * https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSTileViewImpl.kt
  * Active tiles ([on]) are washed with the accent (ZoneSurface accent). The tap target is the transparent
  * inner area, as Modules' glass note asks. [iconTint] colours the icon (Dialer's SIM protection level).
  * [stateColor] colours the second line (SetupTiles: an error), [below] draws under it (SetupTiles: a check, a progress);
  * both are SetupTiles', every other tile leaves them out.
+ * A long press runs [onClick] too: QSTileImpl.longClick hands the tile to handleLongClick, which opens the setting
+ * itself (getLongClickIntent), never a pane about it; here the setting itself is what the tap does. TalkBack names
+ * the long press in its own words (no label).
+ * https://github.com/LineageOS/android_frameworks_base/blob/lineage-23.0/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSTileImpl.java#longClick
+ * not ported: longClick's metrics, UI event and QS logs and its falsing check (a press in an app's own page), its
+ * message to the tile's handler (the action runs at once)
  */
 @Composable
 internal fun TileFace(
@@ -415,9 +442,7 @@ internal fun TileFace(
     state: String,
     on: Boolean,
     modifier: Modifier,
-    dimmed: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
     semantics: SemanticsPropertyReceiver.() -> Unit,
     nameSize: TextUnit,
     iconTint: Color? = null,
@@ -435,12 +460,11 @@ internal fun TileFace(
                 .fillMaxSize()
                 .clip(shape)
                 .combinedClickable(
-                    onLongClickLabel = "Explain",
-                    onLongClick = onLongClick,
+                    onLongClickLabel = null,
+                    onLongClick = onClick,
                     onClick = onClick
                 )
                 .semantics(mergeDescendants = true, properties = semantics)
-                .graphicsLayer { alpha = if (dimmed) 0.38f else 1f }
                 .padding(12.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
@@ -460,13 +484,16 @@ internal fun TileFace(
                 style = nameStyle.copy(color = LocalContentColor.current, textAlign = TextAlign.Center, fontSize = nameSize),
                 modifier = Modifier.padding(top = 6.dp)
             )
-            Text(
+            // The state in the name's style and size (labelLarge), told apart by colour only,
+            // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Typography.kt#Typography
+            BasicText(
                 state,
-                style = MaterialTheme.typography.labelSmall,
-                color = stateColor ?: if (on) LocalContentColor.current else quiet,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                style = nameStyle.copy(
+                    color = stateColor ?: quiet,
+                    textAlign = TextAlign.Center,
+                    fontSize = nameSize
+                ),
+                // Point 50: never ellipsised, the state wraps whole at 200 %.
                 modifier = Modifier.padding(top = 2.dp).clearAndSetSemantics {}
             )
             below?.invoke()
@@ -474,53 +501,50 @@ internal fun TileFace(
     }
 }
 
-/** A tile's long press (an action tile's, or a tap with nothing to open): the setting's full name and text; a switch tile adds its switch. */
-@Composable
-fun SettingsTileDialogs(tile: SettingsTile, onDismiss: () -> Unit) {
-    when (tile) {
-        is SettingsSwitchTile -> SwitchDialog(tile, onDismiss)
-        is SettingsActionTile -> InfoDialog(tile, onDismiss)
-    }
-}
+/**
+ * Whether a tile acts, androidx Preference's isSelectable: onBindViewHolder makes the item clickable only when it is
+ * (setClickable(selectable)), as ComposePreference's BasicPreference adds clickable only when there is an onClick. A
+ * switch tile always toggles; an action tile acts only with its [SettingsActionTile.onClick].
+ * https://github.com/androidx/androidx/blob/androidx-main/preference/preference/src/main/java/androidx/preference/Preference.java#isSelectable
+ * https://github.com/zhanghai/ComposePreference/blob/master/preference/src/commonMain/kotlin/BasicPreference.kt#L58-L72
+ */
+internal fun SettingsTile.isSelectable(): Boolean = this !is SettingsActionTile || onClick != null
 
+/**
+ * A tile with nothing to open (the version, Thanks) is no tile (the user, 2026-12-02: no pane that only shows text):
+ * after the section's tiles, its title and its summary are text on the page, no zone, no tap, centred, PageGutter at
+ * the sides. ComposePreference's Preference draws its text so (its textContainer): a Column of the title in the
+ * title's style, then, when there is one, the summary in the summary's colour and style; its preferenceTheme's roles
+ * become titleMedium, bodyMedium and onSurfaceVariant. An empty summary draws nothing.
+ * Copyright 2023 Google LLC, Apache License 2.0, translated from
+ * https://github.com/zhanghai/ComposePreference/blob/master/preference/src/commonMain/kotlin/Preference.kt#L68-L98
+ * https://github.com/zhanghai/ComposePreference/blob/master/preference/src/commonMain/kotlin/PreferenceTheme.kt#preferenceTheme
+ * not ported: preferenceTheme's category, icon, spacing and divider roles (the page's text has no icon, widget or
+ * divider), the icon and widgetContainer paddings and disabledOpacity (it never depends on another setting),
+ * LocalPreferenceTheme (MaterialTheme's roles at once)
+ */
 @Composable
-private fun InfoDialog(tile: SettingsActionTile, onDismiss: () -> Unit) {
-    ZoneAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(tile.title) },
-        text = { Text(tile.summary, color = MaterialTheme.colorScheme.onSurfaceVariant) },
-        confirmButton = { BoldButton(onClick = onDismiss) { Text("Done") } }
-    )
-}
-
-@Composable
-private fun SwitchDialog(tile: SettingsSwitchTile, onDismiss: () -> Unit) {
-    val haptics = rememberHaptics()
-    val change = { on: Boolean ->
-        haptics.toggle(on)
-        tile.onChange(on)
-    }
-    ZoneAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(tile.title) },
-        text = {
-            Column {
-                Text(tile.summary, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(top = 16.dp)
-                        .clip(androidx.compose.material3.ShapeDefaults.Large) // inside a tile: Material 3's large, 16 dp
-                        .clickable(enabled = tile.enabled) { change(!tile.checked) }
-                        .padding(vertical = 8.dp, horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(if (tile.checked) "On" else "Off")
-                    GlassSwitch(checked = tile.checked, onCheckedChange = change, enabled = tile.enabled)
-                }
+private fun SettingsTileText(tile: SettingsActionTile) {
+    val titleTextStyle = MaterialTheme.typography.titleMedium.copy(textAlign = TextAlign.Center)
+    val summaryColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val summaryTextStyle = MaterialTheme.typography.bodyMedium.copy(textAlign = TextAlign.Center)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = PageGutter, end = PageGutter, top = 16.dp)
+            // TalkBack reads the title and its line as one.
+            .semantics(mergeDescendants = true) {},
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        ProvideTextStyle(value = titleTextStyle) { Text(tile.title) }
+        if (tile.summary.isNotEmpty()) {
+            CompositionLocalProvider(LocalContentColor provides summaryColor) {
+                ProvideTextStyle(value = summaryTextStyle) { Text(tile.summary) }
             }
-        },
-        confirmButton = { BoldButton(onClick = onDismiss) { Text("Done") } }
-    )
+        }
+    }
 }
+
+// not ported: SwitchDialog, InfoDialog, SettingsTileDialogs (a pane of a title, a line and Done, gone on 2026-12-02: a
+// tile's tap or long press does what the tile does, a tile another setting turns off is not drawn, and a tile with
+// nothing to open is the page's text)

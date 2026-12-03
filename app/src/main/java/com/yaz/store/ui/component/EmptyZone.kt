@@ -42,7 +42,7 @@ fun EmptyZone(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null
 ) {
-    Box(modifier.fillMaxWidth().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+    Box(modifier.fillMaxWidth().padding(horizontal = PageGutter), contentAlignment = Alignment.Center) {
         Box(Modifier.widthIn(max = 520.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
             Column(
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 28.dp),
@@ -61,7 +61,10 @@ fun EmptyZone(
                 }
                 // Every title in the accent (the user, 2026-10-31), as SettingsTiles' SettingsSectionTitle.
                 Text(title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
-                Text(
+                // An empty [message] draws nothing: no blank line and no gap under the title, which stays centred on
+                // the column's Alignment.CenterHorizontally (a title alone, the user, 2026-12-02).
+                // https://github.com/androidx/androidx/blob/androidx-main/compose/ui/ui/src/commonMain/kotlin/androidx/compose/ui/Alignment.kt#CenterHorizontally
+                if (message.isNotBlank()) Text(
                     message,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

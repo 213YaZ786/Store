@@ -10,8 +10,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import com.yaz.store.data.catalog.ReleaseDetails
-import androidx.compose.ui.test.assertIsNotEnabled
+import android.content.ClipboardManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -52,9 +61,12 @@ class HomeContentTest {
         compose.onNodeWithText("Open").assertIsDisplayed()
         compose.onNodeWithText("Install").assertIsDisplayed()
         compose.onNodeWithText("Hand over").assertIsDisplayed()
-        compose.onNodeWithText("Signed by someone else").assertIsNotEnabled()
-        compose.onNodeWithText("Needs Android 17").assertIsNotEnabled()
-        compose.onNodeWithText("No build for this phone").assertIsNotEnabled()
+        // A status nobody can act on is plain text, no button: shown, and nothing to click.
+        for (status in listOf("Signed by someone else", "Needs Android 17", "No build for this phone")) {
+            compose.onNodeWithText(status, useUnmergedTree = true).assertIsDisplayed()
+                .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+                .assert(!hasAnyAncestor(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)))
+        }
     }
 
     @Test
@@ -86,7 +98,9 @@ class HomeContentTest {
         // No "More" link: a row itself opens the app's page.
         assertEquals(0, compose.onAllNodesWithText("More", substring = false).fetchSemanticsNodes().size)
         val installed = HomeModel.sorted(HomeModel.installed(state.apps))
-        assertEquals(listOf("Calculator", "Contacts", "Dialer", "MTGA", "Mushaf", "SMS"), installed.map { it.entry.label })
+        // Calculator waits for an update: a row of the Updates zone only, not of Installed (F-Droid's My apps).
+        assertEquals(listOf("Contacts", "Dialer", "MTGA", "Mushaf", "SMS"), installed.map { it.entry.label })
+        assertEquals(listOf("Calculator"), HomeModel.updates(state.apps).map { it.entry.label })
         val available = HomeModel.sorted(HomeModel.available(state.apps))
         assertEquals(listOf("Files", "Keyboard", "Voice"), available.map { it.entry.label })
     }
@@ -107,13 +121,14 @@ class HomeContentTest {
         compose.onAllNodesWithText("Updates").assertCountEquals(1)
         compose.onNodeWithText("Update all, 4.2 MB").performClick()
         assertEquals(1, all)
-        // The size only, in the update's row and in the list's row; no version numbers.
-        compose.onAllNodesWithTextCount("4.2 MB", 2)
+        // The size only, in the update's row, the app listed once; no version numbers.
+        compose.onAllNodesWithText("Calculator").assertCountEquals(1)
+        compose.onAllNodesWithText("4.2 MB").assertCountEquals(1)
         compose.onNodeWithText("0.3.5 → 0.3.6", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Android will ask once").assertDoesNotExist()
         compose.onNodeWithText("What's new").assertDoesNotExist()
-        // The row's own Update (the list row below has one too).
-        compose.onAllNodesWithTextCount("Update", 2)
+        // The row's own Update, the only one: Installed does not list the app again.
+        compose.onAllNodesWithText("Update").assertCountEquals(1)
         assertEquals(emptyList<String>(), updated)
         // The row opens the app's page.
         compose.onAllNodesWithText("4.2 MB")[0].performClick()
@@ -169,15 +184,19 @@ class HomeContentTest {
         var state by mutableStateOf(HomeState(loaded = true))
         var retried = 0
         compose.setContent { HomeContent(state, onRetry = { retried++ }) }
-        compose.onNodeWithText("No app to list yet.").assertIsDisplayed()
-        compose.onNodeWithText("Retry").performClick()
+        compose.onNodeWithText("No apps yet").assertIsDisplayed()
+        compose.onNodeWithText("Try again").performClick()
         state = HomeState(loaded = true, error = CatalogError.Offline)
-        compose.onNodeWithText("No connection").assertIsDisplayed()
-        compose.onNodeWithText("Retry").performClick()
+        compose.onNodeWithText("You are offline").assertIsDisplayed()
+        compose.onNodeWithText("No apps yet").assertDoesNotExist()
+        compose.onNodeWithText("Try again").performClick()
         assertEquals(2, retried)
-        state = HomeState(loaded = true, error = CatalogError.RateLimited(null))
-        compose.onNodeWithText("GitHub's limit is reached").assertIsDisplayed()
-        compose.onNodeWithText("Try again later.").assertIsDisplayed()
+        // One message per state: the limit and a refused answer read the same, no time, no second sentence.
+        for (error in listOf(CatalogError.RateLimited(null), CatalogError.RateLimited(4_000_000_000L), CatalogError.Refused)) {
+            state = HomeState(loaded = true, error = error)
+            compose.onNodeWithText("GitHub is not answering").assertIsDisplayed()
+            compose.onAllNodesWithText("Try again").assertCountEquals(1)
+        }
     }
 
     @Test
@@ -185,9 +204,9 @@ class HomeContentTest {
         var retried = 0
         val state = HomeState(loaded = true, apps = Fixtures.current, error = CatalogError.RateLimited(null), listCached = true)
         compose.setContent { HomeContent(state, onRetry = { retried++ }) }
-        compose.onNodeWithText("GitHub's limit is reached").assertIsDisplayed()
-        compose.onNodeWithText("Try again later. Showing the list from the last visit.").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Retry").performClick()
+        compose.onNodeWithText("GitHub is not answering").assertIsDisplayed()
+        compose.onNodeWithText("last visit", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Try again").performClick()
         assertEquals(1, retried)
         compose.onNodeWithText("Dialer").assertIsDisplayed()
     }
@@ -200,13 +219,44 @@ class HomeContentTest {
         var state by mutableStateOf(HomeState(loaded = true, apps = listOf(calculator, dialer), jobs = listOf(running), details = Fixtures.details))
         compose.setContent { HomeContent(state, onRetry = {}, onCancel = { cancelled = it }, onCancelAll = { all++ }) }
         // The card shows the figure; the step in words is the progress line's TalkBack label.
-        compose.onAllNodesWithTextCount("42%", 2)
-        compose.onAllNodesWithDescriptionCount("Downloading 42%", 2)
+        // The app waits for an update: one row, in the Updates zone only.
+        compose.onAllNodesWithTextCount("42%", 1)
+        compose.onAllNodesWithDescriptionCount("Downloading 42%", 1)
         compose.onNodeWithText("Cancel all").performClick()
         assertEquals(1, all)
-        state = HomeState(loaded = true, apps = listOf(calculator, dialer), jobs = listOf(running.copy(step = JobStep.FAILED, why = "No connection.")))
-        compose.onAllNodesWithTextCount("Failed: No connection.", 2)
+        state = HomeState(loaded = true, apps = listOf(calculator, dialer), jobs = listOf(running.copy(step = JobStep.FAILED, why = "You are offline", detail = "java.net.UnknownHostException")))
+        // The plain line, no prefix, and Copy details, which copies the technical text at once; no pane opens.
+        compose.onAllNodesWithTextCount("You are offline", 1)
+        compose.onNodeWithText("Failed", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Copy details").performClick()
+        val clip = ApplicationProvider.getApplicationContext<android.app.Application>().getSystemService(ClipboardManager::class.java).primaryClip
+        val copied = clip!!.getItemAt(0).text.toString()
+        assertEquals(true, copied.contains("Calculator was not installed") && copied.contains("You are offline") && copied.contains("java.net.UnknownHostException"))
+        compose.onNodeWithText("Calculator was not installed").assertDoesNotExist()
         assertEquals("", cancelled)
+    }
+
+    // Nothing jumps (Frontr points 13, 49): when a job starts, the icon keeps its 56 dp and its place, and the next row moves down only by
+    // the progress line, animated (androidx's animateContentSize, read here at the end of the animation with the test clock).
+    @Test
+    fun `a job starting moves neither the icon nor anything but by the progress line`() {
+        var jobs by mutableStateOf(emptyList<InstallJob>())
+        compose.setContent { HomeContent(HomeState(loaded = true, apps = listOf(calculator, Fixtures.sms2), jobs = jobs, details = Fixtures.details), onRetry = {}) }
+        val density = ApplicationProvider.getApplicationContext<android.app.Application>().resources.displayMetrics.density
+        val name = compose.onAllNodesWithText("Calculator").onFirst().fetchSemanticsNode().boundsInRoot
+        val next = compose.onAllNodesWithText("Contacts").onFirst().fetchSemanticsNode().boundsInRoot.top
+        jobs = listOf(InstallJob(calculator.entry, handOver = false, serial = 1, step = JobStep.DOWNLOADING, progress = 0.42f))
+        compose.waitForIdle()
+        // The ring is drawn around the 56 dp icon (64 dp), outside its slot: the name beside it stays where it was.
+        val ring = compose.onNodeWithTag("ring", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertEquals(64f * density, ring.width, 1f)
+        val nameAfter = compose.onAllNodesWithText("Calculator").onFirst().fetchSemanticsNode().boundsInRoot
+        assertEquals(name.top, nameAfter.top, 0.5f)
+        assertEquals(name.left, nameAfter.left, 0.5f)
+        // The next row moves down by the progress line and its gap at most.
+        val line = compose.onAllNodesWithContentDescription("Downloading 42%").onFirst().fetchSemanticsNode().boundsInRoot.height
+        val nextAfter = compose.onAllNodesWithText("Contacts").onFirst().fetchSemanticsNode().boundsInRoot.top
+        assertTrue(nextAfter - next <= line + 6f * density + 1f)
     }
 
     @Test
@@ -231,7 +281,8 @@ class HomeContentTest {
         assertEquals("Installing", words(JobStep.INSTALLING))
         assertEquals("Waiting for your confirmation", words(JobStep.CONFIRM))
         assertEquals("Installed", words(JobStep.DONE))
-        assertEquals("Failed: The file is another version than the release says.", words(JobStep.FAILED, why = "The file is another version than the release says."))
+        assertEquals("The file is another version than the release says", words(JobStep.FAILED, why = "The file is another version than the release says"))
+        assertEquals("The installation could not be done", words(JobStep.FAILED))
     }
 
     // Google Play's "12 MB of 39 MB", the sizes from Android's Formatter.formatShortFileSize
@@ -247,14 +298,15 @@ class HomeContentTest {
         assertEquals("Downloading 31%", words(12_000_000, 0))
         val running = InstallJob(calculator.entry, handOver = false, serial = 1, step = JobStep.DOWNLOADING, progress = 0.31f, bytesDone = 12_000_000, bytesTotal = 39_000_000)
         compose.setContent { HomeContent(HomeState(loaded = true, apps = listOf(calculator, dialer), jobs = listOf(running), details = Fixtures.details), onRetry = {}) }
-        compose.onAllNodesWithDescriptionCount("Downloading 12 MB of 39 MB", 2)
+        compose.onAllNodesWithDescriptionCount("Downloading 12 MB of 39 MB", 1)
     }
 
     @Test
     fun `android names its levels as people do`() {
-        assertEquals("12", HomeModel.androidName(31))
-        assertEquals("16", HomeModel.androidName(36))
-        assertEquals("API 99", HomeModel.androidName(99))
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        assertEquals("12", HomeModel.androidName(context, 31))
+        assertEquals("16", HomeModel.androidName(context, 36))
+        assertEquals("API 99", HomeModel.androidName(context, 99))
         assertEquals(AppState.UPDATE, calculator.state)
     }
 

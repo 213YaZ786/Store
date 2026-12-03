@@ -20,7 +20,8 @@ import androidx.compose.ui.unit.dp
 /**
  * A zone of the app: a card, a banner, a section, a row. Tinted by Material
  * You, and made of glass when glass is on (see ui/glass): then the fill, the
- * outline and the elevation give way to the glass, whose rim draws the edge.
+ * outline and the elevation give way to the glass, inside the shape, with no
+ * rim, edge or shadow (Suite U19, 2026-12-03); without glass, Material's own.
  * Every zone goes through here, so the whole app changes at once.
  *
  * Shared across the apps of this base: edit Modules/shared, then run sync.sh.

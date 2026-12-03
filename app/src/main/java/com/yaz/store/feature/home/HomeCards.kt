@@ -18,29 +18,27 @@ package com.yaz.store.feature.home
 //   CircularWavyProgress and the bar its LinearWavyProgress with the thick strokes of androidx's LinearThickWavyProgressIndicatorSample
 //   (compose/material3/material3/samples/src/main/java/androidx/compose/material3/samples/ProgressIndicatorSamples.kt: 8 dp strokes, Round caps,
 //   Modifier.height(14.dp)).
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ShapeDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
@@ -59,7 +57,6 @@ import com.yaz.store.data.catalog.ReleaseDetails
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yaz.store.R
 import com.yaz.store.data.catalog.AppStatus
@@ -136,6 +133,8 @@ internal fun SectionTitle(title: Int, modifier: Modifier = Modifier) {
     Text(
         stringResource(title),
         style = MaterialTheme.typography.titleLarge,
+        // Bold as the kit's titles (FloatingTop, ui/component/FloatingPane.kt).
+        fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.primary,
         textAlign = TextAlign.Center,
         modifier = modifier.fillMaxWidth().padding(top = 6.dp).semantics { heading() }
@@ -166,10 +165,8 @@ internal fun AppRow(
     beforeButton: (@Composable () -> Unit)? = null
 ) {
     val active = job != null && job.step.active
-    var showDetails by remember { mutableStateOf(false) }
     val haptics = rememberHaptics()
-    // Google Play's download row: the icon shrinks inside its slot and a ring runs around it.
-    val iconSize by animateDpAsState(if (active) 44.dp else 56.dp, label = "iconSize")
+    val context = LocalContext.current
     ZoneSurface(
         shape = shape,
         onClick = {
@@ -178,20 +175,41 @@ internal fun AppRow(
         },
         modifier = Modifier.fillMaxWidth().entrancePop(seen, popKey, popIndex)
     ) {
+    // Nothing jumps: the row's height follows what it holds (the progress line, the failed line) on the motion scheme's spatial spring,
+    // androidx's animateContentSize, as Frontr's rows do (Frontr points 13, 49).
+    // https://github.com/androidx/androidx/blob/androidx-main/compose/animation/animation/src/commonMain/kotlin/androidx/compose/animation/AnimationModifier.kt#animateContentSize
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+        Modifier
+            .fillMaxWidth()
+            .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            // The slot keeps its 56 dp; the ring is Modules' CircularWavyProgress (determinate while it downloads, a full ring for the
-            // other steps), thin enough to leave the shrunken icon free.
+        // The icon and texts, then the state button, in androidx's FlowRow with two items at most on a line: the first is weighted, so
+        // FlowRow breaks the line on its min intrinsic width (measureAndCache: "For weighted items, we continue to use their intrinsic
+        // widths"), the icon slot, the gap and the longest word of the name or its words at the current size; when the line cannot hold
+        // that and the button's own width, the button goes under the texts, at the end (horizontalArrangement's Alignment.End), and the
+        // texts take the whole line. A word is then never cut.
+        // https://github.com/androidx/androidx/blob/androidx-main/compose/foundation/foundation-layout/src/commonMain/kotlin/androidx/compose/foundation/layout/FlowLayout.kt#FlowRow
+        // https://github.com/androidx/androidx/blob/androidx-main/compose/foundation/foundation-layout/src/commonMain/kotlin/androidx/compose/foundation/layout/FlowLayout.kt#L1520-L1547
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+            maxItemsInEachRow = 2
+        ) {
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            // The icon keeps its 56 dp while a job runs, so nothing beside it moves; the ring is Modules' CircularWavyProgress
+            // (determinate while it downloads, a full ring for the other steps) drawn around it, outside the slot (requiredSize lets it
+            // overflow the 56 dp, centred, without changing the row's layout).
             Box(Modifier.size(IconSlot), contentAlignment = Alignment.Center) {
-                AppIcon(status, iconSize)
+                AppIcon(status, IconSlot)
                 if (job != null && active) {
                     val ringStroke = rememberRoundStroke(3.dp)
                     CircularWavyProgress(
                         progress = { if (job.step == JobStep.DOWNLOADING) job.progress.coerceIn(0f, 1f) else 1f },
-                        modifier = Modifier.size(IconSlot),
+                        modifier = Modifier.requiredSize(IconSlot + RingRoom).testTag("ring"),
                         color = MaterialTheme.colorScheme.primary,
                         stroke = ringStroke,
                         trackStroke = ringStroke
@@ -213,11 +231,12 @@ internal fun AppRow(
                     )
                 }
                 if (size != null) {
-                    Text(size, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    Text(size, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
             }
+        }
             if (active) {
-                CancelButton(status.entry.packageName, actions)
+                CancelButton(status.entry.packageName, actions.onCancel)
             } else if (beforeButton != null) {
                 // The link and the button stay close, so the line of words keeps the room.
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -234,21 +253,19 @@ internal fun AppRow(
         if (failed || below != null) {
             Column(Modifier.padding(start = TextStart - 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (job != null && failed) {
-                    Text(jobText(LocalContext.current, job), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    // Details opens the source's ErrorDialog (GrapheneOS' App Store, ui/ErrorDialog.kt): "<App> was not installed", the reason, Copy and Close.
-                    QuietButton(onClick = { showDetails = true }, shape = ShapeDefaults.Large) { Text(stringResource(R.string.details)) }
-                    if (showDetails) {
-                        ErrorDialog(
+                    // The plain line in the error colour, no prefix; Copy details copies the technical text at once (GrapheneOS' App Store's
+                    // ErrorDialog Copy, feature/home/ErrorDetails.kt), no pane opens.
+                    Text(jobText(context, job), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                    QuietButton(onClick = {
+                        copyError(
+                            context,
                             ErrorTemplate(
                                 title = { ctx -> ctx.getString(R.string.error_not_installed, job.entry.label) },
-                                message = { ctx ->
-                                    val message = job.why ?: ctx.getString(R.string.job_failed_default)
-                                    if (job.detail.isNullOrBlank()) message else message + "\n\n" + job.detail
-                                }
-                            ),
-                            onDismiss = { showDetails = false }
+                                message = { ctx -> job.why ?: ctx.getString(R.string.job_failed_default) },
+                                details = { job.detail }
+                            )
                         )
-                    }
+                    }) { Text(stringResource(R.string.copy_details)) }
                 }
                 below?.invoke(this)
             }
@@ -264,6 +281,8 @@ internal fun AppRow(
 // ButtonDefaults.ContentPadding's own.
 private val IconSlot = 56.dp
 private val MediumHeight = 56.dp
+// The ring's room around the icon: 4 dp each side, outside the slot.
+private val RingRoom = 8.dp
 
 /** The label of a Medium button: titleMedium (16 sp), wrapping between words. */
 @Composable
@@ -271,46 +290,44 @@ private fun MediumLabel(text: String) {
     Text(text, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
 }
 
-/** Cancel in the place of the state button while a job runs: BoldButton, not filled, at the Medium size. */
+/** Cancel in the place of the state button while a job runs: BoldButton, not filled, at the Medium size, the kit's pill. */
 @Composable
-private fun CancelButton(packageName: String, actions: CardActions, modifier: Modifier = Modifier) {
+internal fun CancelButton(packageName: String, onCancel: (String) -> Unit, modifier: Modifier = Modifier) {
     BoldButton(
-        onClick = { actions.onCancel(packageName) },
-        modifier = modifier.heightIn(min = MediumHeight),
-        shape = ShapeDefaults.Large
+        onClick = { onCancel(packageName) },
+        modifier = modifier.heightIn(min = MediumHeight)
     ) { MediumLabel(stringResource(R.string.cancel)) }
 }
 
 /** The button of an app's state at its natural width (a row's), or as [modifier] sets it (the app page's full width). */
 @Composable
-internal fun ActionButton(status: AppStatus, actions: CardActions, modifier: Modifier = Modifier) {
+internal fun ActionButton(status: AppStatus, actions: CardActions, modifier: Modifier = Modifier, statusAlign: TextAlign = TextAlign.End) {
     val medium = modifier.heightIn(min = MediumHeight)
     when (val action = HomeModel.action(status)) {
         // Store's own row, up to date: no Open (it would only reopen Store), as GrapheneOS' App Store hides it for itself
         // (https://github.com/GrapheneOS/AppStore, app/src/main/java/app/grapheneos/apps/ui/DetailsScreen.kt, UP_TO_DATE: pkgName != selfPkgName).
+        // Every button the kit's default pill (ButtonDefaults' shapes), 56 dp at least.
         HomeModel.Action.Open -> if (!OwnUpdate.isOwn(status.entry.packageName)) {
-            BoldButton(onClick = { actions.onOpen(status) }, modifier = medium, shape = ShapeDefaults.Large) { MediumLabel(stringResource(R.string.action_open)) }
+            BoldButton(onClick = { actions.onOpen(status) }, modifier = medium) { MediumLabel(stringResource(R.string.action_open)) }
         }
         HomeModel.Action.Update -> UpdateButton(
             onClick = { actions.onPrimary(status) },
             label = stringResource(R.string.action_update),
             modifier = medium,
-            shape = ShapeDefaults.Large,
             labelStyle = MaterialTheme.typography.titleMedium
         )
-        HomeModel.Action.Install -> BoldButton(onClick = { actions.onPrimary(status) }, modifier = medium, filled = true, shape = ShapeDefaults.Large) { MediumLabel(stringResource(R.string.action_install)) }
-        HomeModel.Action.HandOver -> BoldButton(onClick = { actions.onPrimary(status) }, modifier = medium, shape = ShapeDefaults.Large) { MediumLabel(stringResource(R.string.action_hand_over)) }
+        HomeModel.Action.Install -> BoldButton(onClick = { actions.onPrimary(status) }, modifier = medium, filled = true) { MediumLabel(stringResource(R.string.action_install)) }
+        HomeModel.Action.HandOver -> BoldButton(onClick = { actions.onPrimary(status) }, modifier = medium) { MediumLabel(stringResource(R.string.action_hand_over)) }
         // A disabled app: Enable opens its App info page, as GrapheneOS' DetailsScreen does (DISABLED: btn_enable_package, appDetailsIntent).
-        HomeModel.Action.Enable -> BoldButton(onClick = { actions.onInfo(status) }, modifier = medium, filled = true, shape = ShapeDefaults.Large) { MediumLabel(stringResource(R.string.action_enable)) }
-        is HomeModel.Action.Disabled -> BoldButton(onClick = {}, modifier = medium.widthIn(max = 150.dp), enabled = false, shape = ShapeDefaults.Large) {
-            Text(
-                if (action.sdk > 0) stringResource(action.reason, HomeModel.androidName(action.sdk)) else stringResource(action.reason),
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        HomeModel.Action.Enable -> BoldButton(onClick = { actions.onInfo(status) }, modifier = medium, filled = true) { MediumLabel(stringResource(R.string.action_enable)) }
+        // A status the person cannot act on is plain text at the row's end, no button (ui-rules 4: a zone means a tap), wrapping whole.
+        is HomeModel.Action.Disabled -> Text(
+            if (action.sdk > 0) stringResource(action.reason, HomeModel.androidName(LocalContext.current, action.sdk)) else stringResource(action.reason),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = statusAlign,
+            modifier = modifier
+        )
     }
 }
 
@@ -324,15 +341,15 @@ internal fun StateButton(status: AppStatus, job: InstallJob?, actions: CardActio
     if (job != null && job.step.active) {
         Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Progress(job)
-            CancelButton(status.entry.packageName, actions, Modifier.fillMaxWidth())
+            CancelButton(status.entry.packageName, actions.onCancel, Modifier.fillMaxWidth())
         }
         return
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (job != null && job.step == JobStep.FAILED) {
-            Text(jobText(LocalContext.current, job), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            Text(jobText(LocalContext.current, job), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
         }
-        ActionButton(status, actions, Modifier.fillMaxWidth())
+        ActionButton(status, actions, Modifier.fillMaxWidth(), statusAlign = TextAlign.Center)
     }
 }
 

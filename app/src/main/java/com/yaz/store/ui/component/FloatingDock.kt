@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -83,23 +84,24 @@ fun FloatingDock(
 
     val haptics = rememberHaptics()
 
-    // In glass, the dock bends the tabs under it, with no edge nor shadow,
+    // In glass, the dock bends the tabs under it, with no edge (Suite U19),
     // and the chosen tab is a drop of glass in the accent that stretches as
-    // it slides from one tab to the next.
+    // it slides from one tab to the next. Its shadow is a floating toolbar's,
+    // glass or not: FloatingToolbarDefaults.ContainerExpandedElevation.
+    // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/FloatingToolbar.kt#FloatingToolbarDefaults
+    // not ported: FloatingToolbarDefaults' other members (the dock keeps its own sizes, colours and motion)
     val look = LocalGlass.current
     val backdrop = LocalGlassBackdrop.current
     val glass = look != null && backdrop != null
+    val dockElevation = FloatingToolbarDefaults.ContainerExpandedElevation
     Surface(
         shape = CircleShape,
-        // Tinted like every zone, with the edge the buttons carry, so the
-        // dock reads as the row of actions it is.
+        // Tinted like every zone, no border: Material's own container.
         color = if (glass) Color.Transparent else MaterialTheme.colorScheme.zone,
-        border = if (glass) null else boldBorder(),
-        shadowElevation = if (glass) 0.dp else 8.dp,
-        tonalElevation = if (glass) 0.dp else 2.dp,
+        shadowElevation = if (glass) 0.dp else dockElevation,
         // A drag that starts on the dock scrolls the screen's content (FloatingFrame's LocalFrameScroll,
         // after Material Components' HeaderBehavior): no dead zone at the bottom.
-        modifier = (if (glass) modifier.glassFloating(backdrop!!, CircleShape, look!!) else modifier).then(LocalFrameScroll.current)
+        modifier = (if (glass) modifier.glassFloating(backdrop!!, CircleShape, look!!, shadowElevation = dockElevation) else modifier).then(LocalFrameScroll.current)
     ) {
         Box(Modifier.padding(8.dp)) {
             // Half way between two tabs the drop is at its longest.

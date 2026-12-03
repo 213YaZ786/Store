@@ -60,8 +60,9 @@ object InstallNotice {
     // One notification for all the entries, as GrapheneOS' App Store has: a title that counts what downloads and a text with the names of
     // the apps joined by ", ", no bar per app (PackageDownloadFgService.createNotification, MIT,
     // https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/PackageDownloadFgService.kt).
-    // Changes: the title names the one installing, the percent is the mean of the downloads (GrapheneOS shows none).
-    fun describe(jobs: List<InstallJob>): NoticeText? {
+    // Changes: the title names the one installing, the percent is the mean of the downloads (GrapheneOS shows none); the words are
+    // strings.xml's (the source's R.string.notification_*), read from [context].
+    fun describe(context: Context, jobs: List<InstallJob>): NoticeText? {
         val active = jobs.filter { it.step.active }
         if (active.isEmpty()) return null
         val installing = active.firstOrNull { installing(it) }
@@ -69,12 +70,16 @@ object InstallNotice {
         val percent = if (downloading.isEmpty()) null else (downloading.sumOf { it.progress.toDouble() } / downloading.size * 100).toInt().coerceIn(0, 100)
         val names = downloading.joinToString(", ") { it.entry.label }
         if (installing != null) {
-            val text = if (installing.step == JobStep.CONFIRM) "Waiting for your confirmation" else names
-            return NoticeText("Installing ${installing.entry.label}", text, percent)
+            val text = if (installing.step == JobStep.CONFIRM) context.getString(R.string.job_confirm) else names
+            return NoticeText(context.getString(R.string.notice_installing, installing.entry.label), text, percent)
         }
-        val verb = if (downloading.all { it.step == JobStep.CHECKING }) "Checking" else "Downloading"
-        return if (downloading.size == 1) NoticeText("$verb ${downloading.single().entry.label}", "", percent)
-        else NoticeText("$verb ${downloading.size} apps", names, percent)
+        val checking = downloading.all { it.step == JobStep.CHECKING }
+        return if (downloading.size == 1) {
+            NoticeText(context.getString(if (checking) R.string.notice_checking_one else R.string.notice_downloading_one, downloading.single().entry.label), "", percent)
+        } else {
+            val plural = if (checking) R.plurals.notice_checking_many else R.plurals.notice_downloading_many
+            NoticeText(context.resources.getQuantityString(plural, downloading.size, downloading.size), names, percent)
+        }
     }
 }
 
@@ -161,8 +166,8 @@ internal object InstallNotices {
 
     // Material Files' channel (FileJobNotificationTemplate.kt): low importance, no badge, no sound.
     fun createChannel(context: Context) {
-        val channel = NotificationChannel(CHANNEL, "Installs and updates", NotificationManager.IMPORTANCE_LOW).apply {
-            description = "Shows an app downloading and installing, and cancels it"
+        val channel = NotificationChannel(CHANNEL, context.getString(R.string.channel_installs), NotificationManager.IMPORTANCE_LOW).apply {
+            description = context.getString(R.string.channel_installs_description)
             setShowBadge(false)
             setSound(null, null)
         }
@@ -170,7 +175,7 @@ internal object InstallNotices {
     }
 
     fun build(context: Context, jobs: List<InstallJob>): Notification {
-        val text = InstallNotice.describe(jobs) ?: NoticeText("Store", "Starting", null)
+        val text = InstallNotice.describe(context, jobs) ?: NoticeText(context.getString(R.string.app_name), context.getString(R.string.notice_starting), null)
         val open = PendingIntent.getActivity(
             context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -189,8 +194,8 @@ internal object InstallNotices {
             .setSilent(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         val current = InstallNotice.current(jobs)
-        builder.addAction(action(context, "Cancel", InstallCancelReceiver.cancelIntent(context, current?.entry?.packageName), 1))
-        if (jobs.count { it.step.active } > 1) builder.addAction(action(context, "Cancel all", InstallCancelReceiver.cancelIntent(context, null), 2))
+        builder.addAction(action(context, context.getString(R.string.cancel), InstallCancelReceiver.cancelIntent(context, current?.entry?.packageName), 1))
+        if (jobs.count { it.step.active } > 1) builder.addAction(action(context, context.getString(R.string.cancel_all), InstallCancelReceiver.cancelIntent(context, null), 2))
         return builder.build()
     }
 

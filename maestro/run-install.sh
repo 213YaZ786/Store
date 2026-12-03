@@ -37,9 +37,9 @@ installed() { "${adb[@]}" shell pm list packages | grep -q "^package:$target\$";
 
 # A version that is not the file's, and a tag that has no release: refused, nothing installed.
 seed "$work/other-version.json"; send v0.3.6
-maestro ${1:+--device "$1"} test -e MSG="The file is another version than the release says." "$here/install-failed.yaml" || status=1
+maestro ${1:+--device "$1"} test -e MSG="The installation could not be done" "$here/install-failed.yaml" || status=1
 seed "$src"; send v0.0.0
-maestro ${1:+--device "$1"} test -e MSG="The release has no such file." "$here/install-failed.yaml" || status=1
+maestro ${1:+--device "$1"} test -e MSG="The release has no such file" "$here/install-failed.yaml" || status=1
 installed && { echo "installed after a refusal"; status=1; }
 
 # The first install: Android asks once. Store then holds the app.

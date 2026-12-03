@@ -12,6 +12,13 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 
 /**
+ * The floor of every text the person reads, every autosize ladder included: Material 3's BodyMediumSize, 14 sp
+ * (a single long word shrinks last, never under it).
+ * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/TypeScaleTokens.kt#BodyMediumSize
+ */
+val ReadableMinSize: TextUnit = 14.sp
+
+/**
  * One text size for all the labels of a group (tiles, buttons of one row or one menu), computed once:
  * the largest size from the style's down to [min], in [step]s, at which the longest word of every label
  * fits [textWidth]; every label of the group is then drawn at that size, wrapping between words, so
@@ -23,13 +30,14 @@ import androidx.compose.ui.unit.sp
  * the fit is measured with TextMeasurer, as in PersonActions
  * (https://developer.android.com/develop/ui/compose/text/measure-text-layout).
  * A single label that is not in a group keeps TextAutoSize.
+ * The floor is [ReadableMinSize]: no text the person reads under Material 3's BodyMediumSize.
  */
 @Composable
 fun rememberGroupLabelSize(
     labels: List<String>,
     style: TextStyle,
     textWidth: Dp,
-    min: TextUnit = 9.sp,
+    min: TextUnit = ReadableMinSize,
     step: TextUnit = 0.5.sp
 ): TextUnit {
     val measurer = rememberTextMeasurer()
@@ -46,7 +54,7 @@ fun groupLabelSize(
     labels: List<String>,
     style: TextStyle,
     textWidth: Dp,
-    min: TextUnit = 9.sp,
+    min: TextUnit = ReadableMinSize,
     step: TextUnit = 0.5.sp
 ): TextUnit {
     val max = style.fontSize

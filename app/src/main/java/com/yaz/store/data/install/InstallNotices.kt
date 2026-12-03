@@ -19,6 +19,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -27,6 +28,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.yaz.store.MainActivity
 import com.yaz.store.R
+import com.yaz.store.core.install.InstallMessages
 import com.yaz.store.data.catalog.Installed
 
 // not ported: the uninstall branch, the multi-package session branch and isPrivilegedInstaller's EXTRA_NOT_UNKNOWN_SOURCE (Store never uninstalls or
@@ -45,8 +47,11 @@ internal object ConfirmNotices {
     const val CH_INSTALLATION_FAILED = "installation_failed"
     private const val FIRST_DYNAMIC_ID = 7500
 
-    // The status words of a cancel by the person, the kit's InstallMessages (STATUS_FAILURE_ABORTED): no notification for it.
-    private const val ABORTED = "The installation was cancelled."
+    // The status words of a cancel by the person, read from the kit's InstallMessages (STATUS_FAILURE_ABORTED): no notification for it.
+    private val ABORTED = InstallMessages.failure(PackageInstaller.STATUS_FAILURE_ABORTED, null).message
+
+    /** The extra of a notice's tap that brings Home to the front (read by StoreApp). */
+    const val EXTRA_HOME = "com.yaz.store.extra.HOME"
 
     private lateinit var appContext: Context
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
@@ -113,9 +118,10 @@ internal object ConfirmNotices {
             // Only an entry seen working is told: the failed ones of an earlier run stay on their cards, and a cancel by the person is none.
             if (job.step == JobStep.FAILED && job.serial in seenWorking && failureTold.add(job.serial) && job.why != ABORTED) {
                 addPendingAction(PendingAction(job.serial, failure = true)) {
-                    builder(CH_INSTALLATION_FAILED).apply {
+                    builder(CH_INSTALLATION_FAILED, home = true).apply {
                         setContentTitle(appContext.getString(R.string.error_not_installed, job.entry.label))
-                        setContentText(appContext.getString(R.string.notice_failed_text))
+                        // The row's own plain line (InstallJob.why), never the technical text.
+                        setContentText(job.why ?: appContext.getString(R.string.job_failed_default))
                     }.build()
                 }
             }
@@ -132,9 +138,12 @@ internal object ConfirmNotices {
     }
 
     // The notification of the source's Notifications.builder: a small icon, the explicit and immutable intent that opens the app, shown with its time.
-    private fun builder(channel: String): NotificationCompat.Builder {
+    // [home]: the tap brings Home to the front (StoreApp reads EXTRA_HOME), where the failed row shows its line and Copy details.
+    private fun builder(channel: String, home: Boolean = false): NotificationCompat.Builder {
+        val intent = Intent(appContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (home) intent.putExtra(EXTRA_HOME, true)
         val open = PendingIntent.getActivity(
-            appContext, 0, Intent(appContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            appContext, if (home) 1 else 0, intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         return NotificationCompat.Builder(appContext, channel)

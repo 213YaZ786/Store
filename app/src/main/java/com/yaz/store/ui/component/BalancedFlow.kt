@@ -157,7 +157,7 @@ fun TileLabel(text: String, style: TextStyle, color: Color, modifier: Modifier =
         if (grouped) {
             BasicText(text, m, style = look)
         } else {
-            BasicText(text, m, style = look, autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp))
+            BasicText(text, m, style = look, autoSize = TextAutoSize.StepBased(minFontSize = ReadableMinSize, maxFontSize = style.fontSize, stepSize = 0.5.sp))
         }
     }
     if (halo) HaloStack(modifier, draw) else draw(modifier)

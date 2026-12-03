@@ -26,7 +26,7 @@ class GlassWave(val color: Color, val origin: Offset, val sparkles: Boolean = tr
 /**
  * A wave of tinted glass at [progress] (0 to 1) from its origin to past the
  * farthest corner: a light wash of the colour, deeper towards the front, and
- * the front itself lit like the rim of a pane, glittering. [alpha] fades it as
+ * a soft band on the front, glittering. [alpha] fades it as
  * a whole. The caller sets the pace: slow, it spreads like a drop (620 ms).
  */
 fun DrawScope.drawGlassWave(wave: GlassWave, progress: Float, alpha: Float) {
@@ -49,10 +49,9 @@ fun DrawScope.drawGlassWave(wave: GlassWave, progress: Float, alpha: Float) {
         radius = radius,
         center = o
     )
-    // The front: a soft band of the colour, then a bright hairline on it.
+    // The front: a soft band of the colour, no bright hairline (Suite U19, 2026-12-03).
     val front = 1f - progress * 0.5f
     drawCircle(wave.color.copy(alpha = 0.22f * alpha * front), radius, o, style = Stroke(width = 22.dp.toPx()))
-    drawCircle(Color.White.copy(alpha = 0.7f * alpha * front), radius, o, style = Stroke(width = 1.5.dp.toPx()))
     // The sparkles ride on the front at the wave's own pace: the shader's ring sits at
     // maxRadius × its progress, so its progress follows the wave's up to where it fades.
     val sparkle = wave.sparkle

@@ -86,6 +86,18 @@ class InstallMessagesTest {
         assertEquals("Session failed", message(InstallMessages.SESSION_COMMIT, "Session failed").detail)
     }
 
+    // GrapheneOS's PackageInstallerError: the coarse status and the legacy error carried beside the message
+    @Test
+    fun `the status and the code are carried`() {
+        val downgrade = message(PackageInstaller.STATUS_FAILURE_CONFLICT, "INSTALL_FAILED_VERSION_DOWNGRADE: Downgrade detected")
+        assertEquals(PackageInstaller.STATUS_FAILURE_CONFLICT, downgrade.status)
+        assertEquals("INSTALL_FAILED_VERSION_DOWNGRADE", downgrade.code)
+        val storage = message(PackageInstaller.STATUS_FAILURE_STORAGE, null)
+        assertEquals(PackageInstaller.STATUS_FAILURE_STORAGE, storage.status)
+        assertNull(storage.code)
+        assertEquals(InstallMessages.SESSION_WRITE, message(InstallMessages.SESSION_WRITE).status)
+    }
+
     @Test
     fun `no detail when the system gave no text`() {
         assertNull(message(PackageInstaller.STATUS_FAILURE, null).detail)

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 /**
  * These margins and [other] added side by side.
@@ -40,3 +41,10 @@ fun statusBarTop(): Dp = WindowInsets.statusBars.asPaddingValues().calculateTopP
 /** The navigation bar's height: what the last row of a full screen list clears. */
 @Composable
 fun navigationBarBottom(): Dp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+/**
+ * The side gutter of every page: the top capsules (FloatingTopBar, FloatingTop, FeedBanner, ScreenBanner), the empty
+ * states and every row under them start this far from the edge, so one line runs down a whole screen.
+ * https://raw.githubusercontent.com/213YaZ786/Frontr/main/app/src/main/java/com/frontr/app/ui/component/Insets.kt
+ */
+val PageGutter: Dp = 16.dp

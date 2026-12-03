@@ -1,0 +1,6 @@
+// Gradle's dependency locking (https://docs.gradle.org/current/userguide/dependency_locking.html),
+// switched on from outside the build so the app's own files stay as they are.
+// tools/build.sh writes the release classpath's lockfile with it, then moves it out for osv-scanner.
+allprojects {
+    dependencyLocking { lockAllConfigurations() }
+}

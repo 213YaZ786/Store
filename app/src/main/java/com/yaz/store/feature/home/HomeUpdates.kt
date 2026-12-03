@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ShapeDefaults
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -46,6 +46,7 @@ import com.yaz.store.data.catalog.AppStatus
 import com.yaz.store.data.catalog.ReleaseDetails
 import com.yaz.store.data.install.InstallJob
 import com.yaz.store.ui.component.QuietButton
+import com.yaz.store.ui.component.ReadableMinSize
 import com.yaz.store.ui.component.SegmentedGap
 import com.yaz.store.ui.component.entrancePop
 import com.yaz.store.ui.component.segmentedShape
@@ -82,12 +83,12 @@ internal fun UpdatesZone(
                 TwoActions(
                     updateAll, cancelAll,
                     first = { UpdateButton(onClick = onUpdateAll, label = updateAll, modifier = it) },
-                    second = { QuietButton(onClick = onCancelAll, modifier = it, shape = ShapeDefaults.Large) { GroupLabel(cancelAll) } }
+                    second = { QuietButton(onClick = onCancelAll, modifier = it) { GroupLabel(cancelAll) } }
                 )
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (waiting > 0) UpdateButton(onClick = onUpdateAll, label = updateAll, modifier = Modifier.weight(1f))
-                    if (running) QuietButton(onClick = onCancelAll, modifier = Modifier.weight(1f), shape = ShapeDefaults.Large) { Text(cancelAll) }
+                    if (running) QuietButton(onClick = onCancelAll, modifier = Modifier.weight(1f)) { Text(cancelAll) }
                 }
             }
         }
@@ -130,10 +131,11 @@ internal fun HomeTitle(title: String, onEgg: (Offset) -> Unit) {
     val style = MaterialTheme.typography.headlineSmall
     BasicText(
         title,
-        style = style.copy(color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center),
+        // Bold as the kit's FloatingTop titles (ui/component/FloatingPane.kt: headlineSmall, primary, centred, FontWeight.Bold).
+        style = style.copy(color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold),
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
-        autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp),
+        autoSize = TextAutoSize.StepBased(minFontSize = ReadableMinSize, maxFontSize = style.fontSize, stepSize = 0.5.sp),
         modifier = Modifier
             .semantics { heading() }
             .onGloballyPositioned { middle = it.positionInWindow() + Offset(it.size.width / 2f, it.size.height / 2f) }

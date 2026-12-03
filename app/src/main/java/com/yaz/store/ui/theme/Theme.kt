@@ -3,7 +3,8 @@ package com.yaz.store.ui.theme
 // Ported from Files (YAZ/Files at HEAD, ui/theme/Theme.kt), itself from Calculator (https://github.com/213YaZ786/Calculator, ui/theme/Theme.kt), package changed.
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -11,6 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.yaz.store.R
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.isSpecified
 
@@ -44,20 +47,33 @@ fun AppTheme(
         }
     }
 
-    val typography = remember(textScale) { AppTypography.scaled(textScale) }
+    // No scale under 1: every text stays at 14 sp or more (Type.kt); a 0.9 stored by an older version reads as 1.
+    val typography = remember(textScale) { AppTypography.scaled(textScale.coerceAtLeast(1f)) }
 
-    MaterialTheme(colorScheme = colors, typography = typography, content = content)
+    // Material 3 Expressive (Suite U19, 2026-12-03): the theme with its expressive springs.
+    // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MaterialTheme.kt#MaterialExpressiveTheme
+    // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+    // Shapes left null: MaterialExpressiveTheme's own Shapes(), as before.
+    MaterialExpressiveTheme(
+        colorScheme = colors,
+        motionScheme = MotionScheme.expressive(),
+        typography = typography,
+        content = content
+    )
 }
 
-/** Text size steps offered in Settings. Applied on top of Android's own font size. */
-val TEXT_SCALES = listOf(0.9f, 1f, 1.15f, 1.3f)
+/**
+ * Text size steps offered in Settings. Applied on top of Android's own font size. None under 1 ("Small", 0.9, is gone): it took the
+ * 14 sp floor of every text under it.
+ */
+val TEXT_SCALES = listOf(1f, 1.15f, 1.3f)
 
-// Files' textScaleLabel.
-fun textScaleLabel(scale: Float): String = when (scale) {
-    0.9f -> "Small"
-    1f -> "Default"
-    1.15f -> "Large"
-    1.3f -> "Largest"
+// Files' textScaleLabel, its words in strings.xml; a scale under 1, stored by an older version, reads as the default.
+@Composable
+fun textScaleLabel(scale: Float): String = when (scale.coerceAtLeast(1f)) {
+    1f -> stringResource(R.string.settings_text_default)
+    1.15f -> stringResource(R.string.settings_text_large)
+    1.3f -> stringResource(R.string.settings_text_largest)
     else -> "${(scale * 100).toInt()}%"
 }
 

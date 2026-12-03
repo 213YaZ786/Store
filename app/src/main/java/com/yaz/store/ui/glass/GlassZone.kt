@@ -6,15 +6,11 @@ import androidx.annotation.RequiresApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
@@ -30,11 +26,15 @@ import androidx.compose.ui.unit.toSize
  * A zone made of glass over the ambient light: a card, a banner, a section.
  *
  * The zone bends the ambient light behind it near its edges and tints it,
- * then catches the light on its rim. The ambient light is known (see
- * GlassLook), so the bent part is computed right here in a shader from the
- * zone's place in the window, instead of capturing the screen: any number of
- * zones can scroll at no real cost. Below Android 13, which has no runtime
- * shaders, the zone is a tinted pane with the same rim, over the same light.
+ * inside its shape only: no rim, bevel, specular or shadow (Suite U19,
+ * 2026-12-03); its edge and elevation are Material 3's own. The ambient light
+ * is known (see GlassLook), so the bent part is computed right here in a
+ * shader from the zone's place in the window, instead of capturing the
+ * screen: any number of zones can scroll at no real cost. Below Android 13,
+ * which has no runtime shaders, the zone is a tinted pane over the same light.
+ *
+ * [flanks] is ignored since the side light went (2026-12-03): kept so SMS's
+ * ThreadScreen and Keyboard's drawables still compile until their sessions.
  */
 fun Modifier.glassZone(shape: Shape, look: GlassLook, lens: Float = 0.7f, flanks: Float = 0f): Modifier =
     this then GlassZoneElement(shape, look, lens, flanks)
@@ -67,11 +67,12 @@ private class GlassZoneNode(var shape: Shape, var look: GlassLook, var lens: Flo
     override fun ContentDrawScope.draw() {
         val outline = shape.createOutline(size, layoutDirection, this)
         if (look.quiet) {
-            // Quiet glass: one flat tint and the hairline, no shader, bevel, specular or shadow. Haze's
-            // materials (https://github.com/chrisbanes/haze/blob/main/haze-materials/src/commonMain/kotlin/dev/chrisbanes/haze/blur/materials/HazeMaterials.kt)
-            // and the long press menu's pane (dialogGlass), the user, 2026-11-01.
+            // Quiet glass: one flat tint, no shader. The tint is
+            // DialogContent's containerColor, Kyant0/AndroidLiquidGlass (Apache-2.0),
+            // https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/destinations/DialogContent.kt
+            // A zone on the page has nothing recorded behind it to bend (only the floating panes record a
+            // backdrop, see GlassBackdrop), so it keeps the tint alone.
             drawOutline(outline, look.zoneTint)
-            drawOutline(outline, rimBrush(look, size.height), style = Stroke(width = 1.4f * density))
             drawContent()
             return
         }
@@ -83,16 +84,9 @@ private class GlassZoneNode(var shape: Shape, var look: GlassLook, var lens: Flo
             null
         }
         if (zone != null) {
-            // A soft shadow under the zone, so it floats over the light (the glass is opaque over it).
-            drawIntoCanvas { canvas ->
-                val paint = androidx.compose.ui.graphics.Paint().apply { color = look.ground }
-                paint.asFrameworkPaint().setShadowLayer(10f * density, 0f, 3.5f * density, android.graphics.Color.argb(if (look.dark) 110 else 34, 0, 0, 0))
-                canvas.drawOutline(outline, paint)
-            }
             drawOutline(outline, ShaderBrush(zone))
         } else {
             drawOutline(outline, look.zoneTint)
-            drawOutline(outline, rimBrush(look, size.height), style = Stroke(width = 1.2f * density))
         }
         drawContent()
     }
@@ -126,7 +120,7 @@ internal fun cornerRadius(outline: Outline): Float = when (outline) {
     is Outline.Generic -> 0f
 }
 
-/** Each corner's radius in pixels (top start, top end, bottom end, bottom start), so the rim follows a bubble's tail and its round corners alike. */
+/** Each corner's radius in pixels (top start, top end, bottom end, bottom start), so the lens follows a bubble's tail and its round corners alike. */
 internal fun cornerRadii(outline: Outline): FloatArray = when (outline) {
     is Outline.Rounded -> with(outline.roundRect) { floatArrayOf(topLeftCornerRadius.x, topRightCornerRadius.x, bottomRightCornerRadius.x, bottomLeftCornerRadius.x) }
     else -> floatArrayOf(0f, 0f, 0f, 0f)
@@ -147,21 +141,9 @@ internal fun setHalos(shader: RuntimeShader, look: GlassLook, window: Size) {
     }
 }
 
-/**
- * The rim without shaders: light on the top edge and its mirror on the
- * bottom edge, faint on the flanks (the same light as the shader's
- * rimLight, from Kyant0/AndroidLiquidGlass highlight/HighlightStyle.kt
- * Default: the abs of the dot with the light gives the mirror); never a white line.
- */
-internal fun rimBrush(look: GlassLook, height: Float): Brush {
-    val strong = Color.White.copy(alpha = if (look.dark) 0.20f else 0.30f)
-    val faint = Color.White.copy(alpha = 0.03f)
-    return Brush.verticalGradient(0f to strong, 0.3f to faint, 0.7f to faint, 1f to strong.copy(alpha = strong.alpha * 0.8f), endY = height)
-}
-
 internal const val HALOS = 4
 
-/** Rounded box distance, the rim light and the lens, shared by both shaders. */
+/** Rounded box distance and its normal for the lens, shared by both shaders. */
 internal const val GLASS_COMMON = """
     float sdb(float2 p, float2 b, float r) {
         float2 q = abs(p) - b + r;
@@ -182,65 +164,13 @@ internal const val GLASS_COMMON = """
                           sdb(q + float2(0.0, e), b, r) - sdb(q - float2(0.0, e), b, r));
         return normalize(n + 1e-6);
     }
-    // The edge normal of a rounded box, for the highlight only.
-    // Port of gradSdRoundedRect and its gradRadius (radius * 1.5, at most the half size), Kyant0/AndroidLiquidGlass
-    // (Apache-2.0), backdrop/src/commonMain/kotlin/com/kyant/backdrop/internal/Shaders.kt; each corner keeps its own
-    // radius as in sdb4, a sign that is never 0 on the axes, and no division by a zero length.
-    float2 highlightNormal(float2 q, float2 b, float4 r) {
-        float rr = q.x < 0.0 ? (q.y < 0.0 ? r.x : r.w) : (q.y < 0.0 ? r.y : r.z);
-        float gradRadius = min(rr * 1.5, min(b.x, b.y));
-        float2 cc = abs(q) - (b - float2(gradRadius));
-        float2 s = float2(q.x < 0.0 ? -1.0 : 1.0, q.y < 0.0 ? -1.0 : 1.0);
-        if (cc.x >= 0.0 || cc.y >= 0.0) {
-            float2 m = max(cc, 0.0);
-            return s * m / max(length(m), 1e-6);
-        }
-        float gx = step(cc.y, cc.x);
-        return s * float2(gx, 1.0 - gx);
-    }
-    // Polished glass (the user's reference, 2026-10-10): a thin rim of light
-    // at the very edge, bright at the top and the bottom, faint on the
-    // flanks, a hair of shade just inside it for the bevel; under it a wide,
-    // gentle gradient, light from above, shade below. Never a flat white line.
-    // The rim's strength follows the angle of the edge normal [n] as in
-    // Kyant0/AndroidLiquidGlass (highlight/HighlightStyle.kt Default, Shaders.kt DefaultHighlightShaderString):
-    // intensity = pow(abs(dot(n, light)), falloff), the abs giving the mirror light on the opposite edge.
-    // The light is from the top (angle -90 degrees, y down), so the flanks stay faint.
-    // [flanks] 1 lights the sides as well (a message bubble, as iOS's): the light comes from the top left
-    // (their default angle, 45 degrees) and its mirror, the bottom right a little weaker.
-    // [m] the smaller half size of the shape: a small shape (a 44 dp circle) gets a wider and stronger rim, so
-    // its top and bottom arcs read like a large zone's straight edge.
-    float rimLight(float depth, float2 n, float dpr, float dark, float flanks, float m) {
-        float tiny = 1.0 - smoothstep(20.0 * dpr, 64.0 * dpr, m);
-        float edge = 1.0 - smoothstep(0.4 * dpr, (1.8 + 1.0 * tiny) * dpr, depth);
-        float bevel = smoothstep(1.2 * dpr, 2.4 * dpr, depth) * (1.0 - smoothstep(2.4 * dpr, 4.5 * dpr, depth));
-        float band = 1.0 - smoothstep(0.0, 20.0 * dpr, depth);
-        band = band * band * band;
-        float up = pow(max(-n.y, 0.0), 1.6);
-        float down = pow(max(n.y, 0.0), 2.0);
-        float vertical = pow(abs(n.y), 3.4 - 0.8 * tiny);
-        float d = dot(n, float2(-0.7071, -0.7071));
-        float spec = pow(abs(d), 2.0) * (d < 0.0 ? 0.8 : 1.0);
-        float rim = edge * (0.01 + 0.50 * (1.0 + 0.35 * tiny) * mix(vertical, 0.15 + 0.85 * spec, flanks)) * (dark > 0.5 ? 0.75 : 1.0);
-        float light = band * (0.20 + 0.80 * up + flanks * 0.6 * pow(abs(n.x), 1.6)) * 0.10;
-        float shade = band * down * (dark > 0.5 ? 0.04 : 0.03) + bevel * (dark > 0.5 ? 0.05 : 0.035);
-        return rim + light - shade;
-    }
-    // The rim laid on the glass, from https://github.com/Kyant0/AndroidLiquidGlass highlight/HighlightStyle.kt.
-    // By night added (their Default, BlendMode.Plus); by day drawn over (their Ambient, DrawScope.DefaultBlendMode:
-    // c * (1 - a) + white * a), so on pale glass the light keeps its fall from the top and bottom to the flanks
-    // instead of clipping to white all round.
-    half3 lightGlass(half3 c, float r, float dark) {
-        if (dark > 0.5) return c + half3(r);
-        return mix(c, half3(1.0), max(r, 0.0)) + half3(min(r, 0.0));
-    }
 """
 
 /** The zone's shader: also drawn on a View's canvas by Keyboard's keys. */
 internal const val ZONE_AGSL = """
     uniform float2 size;
     uniform float4 radii;
-    uniform float flanks;
+    uniform float flanks; // ignored since 2026-12-03 (no side light), still set by SMS and Keyboard
     uniform float2 origin;
     uniform float dpr;
     uniform float lens;
@@ -279,7 +209,6 @@ internal const val ZONE_AGSL = """
         float2 src = b + q * (1.0 - 0.05 * lens) - n * k * lens * 20.0 * dpr;
         half3 c = ambient(origin + src);
         c = mix(c, tint.rgb, tint.a);
-        c = lightGlass(c, rimLight(depth, highlightNormal(q, b, radii), dpr, dark, flanks, min(b.x, b.y)), dark);
         return half4(c, 1.0);
     }
 """

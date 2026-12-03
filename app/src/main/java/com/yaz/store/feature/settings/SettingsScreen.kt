@@ -1,11 +1,13 @@
 package com.yaz.store.feature.settings
 
-// Settings as tiles, ported from Contacts' SettingsScreen.kt (our own app, Contacts at
-// app/src/main/java/com/yaz/contacts/feature/settings/SettingsScreen.kt: SettingsSection, SettingsSwitchTile, SettingsActionTile,
-// SettingsTileGrid, SettingsTileDialogs, SettingsListDetail, SettingsFoldedSections, LargeTitle), compared with SMS's
-// (YAZ/SMS, feature/settings/SettingsScreen.kt). Both follow Android Quick Settings' tile, AOSP SystemUI QSTileViewImpl: a label and
-// under it the value, a tap toggles or opens, a long press explains
+// Settings as tiles (SettingsSection, SettingsSwitchTile, SettingsActionTile, SettingsTileGrid, SettingsListDetail,
+// SettingsFoldedSections), laid out as the suite's other Settings pages. They follow Android Quick Settings' tile, AOSP
+// SystemUI QSTileViewImpl: a label and under it the value, a tap toggles or opens
 // (https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSTileViewImpl.kt).
+// A long press does what the tap does, as LineageOS' QSTileImpl.longClick hands a tile without its own long press to handleLongClick,
+// which runs the tile's own action; Modules' SettingsTileGrid carries it, so the page keeps no explain state:
+// https://github.com/LineageOS/android_frameworks_base/blob/lineage-23.0/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSTileImpl.java#longClick
+// The version has no onClick: the grid draws it as plain text after the About tiles.
 // The tiles are Modules' SettingsTiles (ui/component), the choices its ChoiceDialog.
 // Store's own: "Check in the background" starts or cancels the once-a-day job (data/update, GrapheneOS' App Store AutoUpdatePrefs,
 // https://github.com/GrapheneOS/AppStore) and asks for the notification permission when it is missing, with Compose's permission launcher
@@ -19,13 +21,11 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -54,10 +54,10 @@ import com.yaz.store.data.update.UpdateJobs
 import com.yaz.store.navigation.LocalReadableInset
 import com.yaz.store.navigation.WidthClass
 import com.yaz.store.ui.component.ChoiceDialog
-import com.yaz.store.ui.component.FloatingAction
 import com.yaz.store.ui.component.FloatingFrame
 import com.yaz.store.ui.component.FloatingTop
-import com.yaz.store.ui.component.LargeTitle
+import com.yaz.store.ui.component.LocalDockPadding
+import com.yaz.store.ui.component.navigationBarBottom
 import com.yaz.store.ui.component.SettingsActionTile
 import com.yaz.store.ui.component.SettingsFoldedSections
 import com.yaz.store.ui.component.SettingsHeaderSpacer
@@ -66,7 +66,6 @@ import com.yaz.store.ui.component.SettingsSection
 import com.yaz.store.ui.component.SettingsSectionTitle
 import com.yaz.store.ui.component.SettingsSwitchTile
 import com.yaz.store.ui.component.SettingsTile
-import com.yaz.store.ui.component.SettingsTileDialogs
 import com.yaz.store.ui.component.SettingsTileGrid
 import com.yaz.store.ui.icon.AppIcons
 import com.yaz.store.ui.theme.TEXT_SCALES
@@ -81,14 +80,13 @@ private const val APPEARANCE = "appearance"
 private const val ABOUT = "about"
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onGuide: () -> Unit = {}) {
+fun SettingsScreen(onGuide: () -> Unit = {}) {
     val store: SettingsStore = koinInject()
     val settings by store.settings.collectAsState()
     val context = LocalContext.current
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     SettingsContent(
         settings = settings,
-        onBack = onBack,
         onTheme = { mode -> store.update { it.copy(themeMode = mode) } },
         onPureBlack = { on -> store.update { it.copy(pureBlack = on) } },
         onGlass = { on -> store.update { it.copy(glass = on) } },
@@ -112,12 +110,11 @@ fun SettingsScreen(onBack: () -> Unit, onGuide: () -> Unit = {}) {
 
 /**
  * Stateless, so a test draws it with fixed data. A large title that folds as the page scrolls, every setting a tile with
- * its value, a tap toggles or opens, a long press explains, the sections side by side on a wide window and folded on a phone.
+ * its value, a tap or a long press toggles or opens, the sections side by side on a wide window and folded on a phone.
  */
 @Composable
 fun SettingsContent(
     settings: Settings,
-    onBack: () -> Unit,
     onTheme: (ThemeMode) -> Unit = {},
     onPureBlack: (Boolean) -> Unit = {},
     onGlass: (Boolean) -> Unit = {},
@@ -128,8 +125,6 @@ fun SettingsContent(
 ) {
     val uriHandler = LocalUriHandler.current
     var dialog by rememberSaveable { mutableStateOf(OpenDialog.NONE) }
-    // The tile whose long press is open (its id), "" when none.
-    var tileId by rememberSaveable { mutableStateOf("") }
     var sectionId by rememberSaveable { mutableStateOf(UPDATES) }
     // On a phone every section starts folded; the one open stays open across a turn of the screen.
     var openId by rememberSaveable { mutableStateOf("") }
@@ -157,13 +152,8 @@ fun SettingsContent(
     val glass = stringResource(R.string.settings_glass)
     val textSize = stringResource(R.string.settings_text_size)
     val version = stringResource(R.string.settings_version, BuildConfig.VERSION_NAME)
-    val grapheneos = stringResource(R.string.settings_credit_grapheneos)
-    val komi = stringResource(R.string.settings_credit_komi)
-    val manager = stringResource(R.string.settings_credit_manager)
     val source = stringResource(R.string.settings_source_code)
-    val mit = stringResource(R.string.settings_license_mit)
-    val apache = stringResource(R.string.settings_license_apache)
-    val gpl = stringResource(R.string.settings_license_gpl)
+    val thanks = stringResource(R.string.settings_thanks)
 
     val sections = listOf(
         SettingsSection(UPDATES, stringResource(R.string.settings_updates), AppIcons.Update),
@@ -208,6 +198,8 @@ fun SettingsContent(
                 onClick = { dialog = OpenDialog.TEXT_SIZE }
             )
         ),
+        // About as Frontr's (SettingsContent's ABOUT): Guide and Source code as tiles, then the version and Thanks as the page's plain
+        // text (action tiles without onClick, drawn after the grid); no host and no licence word on a tile.
         ABOUT to listOf(
             // The welcome pages shown again, as Dialer's About offers (YAZ/Dialer, feature/settings/SettingsScreen.kt, "guide").
             SettingsActionTile(
@@ -216,28 +208,17 @@ fun SettingsContent(
                 onClick = onGuide
             ),
             SettingsActionTile(
+                id = "source", name = source, title = source, icon = AppIcons.Code,
+                value = stringResource(R.string.action_open), summary = source,
+                onClick = { uriHandler.openUri("https://github.com/213YaZ786/Store") }
+            ),
+            SettingsActionTile(
                 id = "version", name = version, title = version, icon = AppIcons.Info,
                 value = BuildConfig.VERSION_NAME, summary = stringResource(R.string.settings_version_summary)
             ),
             SettingsActionTile(
-                id = "grapheneos", name = grapheneos, title = grapheneos, icon = AppIcons.Code,
-                value = mit, summary = stringResource(R.string.settings_credit_grapheneos_summary),
-                onClick = { uriHandler.openUri("https://github.com/GrapheneOS/AppStore") }
-            ),
-            SettingsActionTile(
-                id = "komi", name = komi, title = komi, icon = AppIcons.Code,
-                value = apache, summary = stringResource(R.string.settings_credit_komi_summary),
-                onClick = { uriHandler.openUri("https://github.com/komi-store/komi-store") }
-            ),
-            SettingsActionTile(
-                id = "manager", name = manager, title = manager, icon = AppIcons.Code,
-                value = gpl, summary = stringResource(R.string.settings_credit_manager_summary),
-                onClick = { uriHandler.openUri("https://github.com/MuntashirAkon/AppManager") }
-            ),
-            SettingsActionTile(
-                id = "source", name = source, title = source, icon = AppIcons.Code,
-                value = gpl, summary = stringResource(R.string.settings_source_code_summary),
-                onClick = { uriHandler.openUri("https://github.com/213YaZ786/Store") }
+                id = "thanks", name = thanks, title = thanks, icon = AppIcons.Info,
+                value = "", summary = stringResource(R.string.settings_thanks_summary)
             )
         )
     )
@@ -246,23 +227,30 @@ fun SettingsContent(
     val page: @Composable ColumnScope.(SettingsSection) -> Unit = { which ->
         SettingsSectionTitle(which.title)
         val list = tiles[which.id].orEmpty()
-        if (list.isNotEmpty()) SettingsTileGrid(list) { tileId = it.id }
+        if (list.isNotEmpty()) SettingsTileGrid(list)
     }
 
     // The window decides: a list and a page side by side from Medium up, as a phone held upright
     // keeps folded sections. The panes take the whole width, so the readable inset is dropped.
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsScreen.kt#SettingsContent
+    // not ported: SettingsContent's dockRoom (StoreApp pads the dock's places on the side already), its other sections and dialogs
+    // (Frontr's own settings)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = WidthClass.of(maxWidth) != WidthClass.COMPACT
+        val dockPadding = LocalDockPadding.current
         CompositionLocalProvider(LocalReadableInset provides if (wide) 0.dp else LocalReadableInset.current) {
             FloatingFrame(
                 bottom = 0.dp,
                 scroll = if (wide) detailScroll else compactScroll,
-                top = { FloatingTop(settingsTitle, leading = { FloatingAction(AppIcons.ArrowBack, stringResource(R.string.back), onBack) }) },
-                largeTitle = LargeTitle(settingsTitle)
+                // "Settings" pinned on the top line, bare and centred as the kit draws a title, no large title and no back round
+                // action (the system back): the sections fade under it (softEdge), as Frontr's Settings.
+                softEdge = true,
+                top = { FloatingTop(settingsTitle) }
             ) { padding ->
                 if (wide) {
                     SettingsListDetail(
-                        padding = padding,
+                        // SettingsListDetail adds its own 24 dp: 8 dp less in the header gives the 16.
+                        padding = PaddingValues(top = (padding.calculateTopPadding() - 8.dp).coerceAtLeast(0.dp)),
                         sections = sections,
                         section = titled,
                         onSection = { sectionId = it.id },
@@ -278,24 +266,22 @@ fun SettingsContent(
                             .padding(horizontal = LocalReadableInset.current)
                     ) {
                         SettingsHeaderSpacer(padding)
-                        Spacer(Modifier.height(24.dp))
+                        // The sections start 16 dp under the pinned title, as Frontr's.
+                        Spacer(Modifier.height(16.dp))
                         SettingsFoldedSections(
                             sections, open = openSection,
                             onOpen = { openId = it?.id.orEmpty() }
                         ) { which ->
                             val list = tiles[which.id].orEmpty()
-                            if (list.isNotEmpty()) SettingsTileGrid(list) { tileId = it.id }
+                            if (list.isNotEmpty()) SettingsTileGrid(list)
                         }
                         Spacer(Modifier.height(24.dp))
-                        Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+                        // The floating dock covers the bottom: the last section stays above it (the navigation bar alone without it).
+                        Spacer(Modifier.height(maxOf(dockPadding, navigationBarBottom())))
                     }
                 }
             }
         }
-    }
-
-    tiles.values.flatten().firstOrNull { it.id == tileId }?.let { tile ->
-        SettingsTileDialogs(tile, onDismiss = { tileId = "" })
     }
 
     when (dialog) {
@@ -309,7 +295,7 @@ fun SettingsContent(
         OpenDialog.TEXT_SIZE -> ChoiceDialog(
             title = textSize,
             options = TEXT_SCALES.map { it to textScaleLabel(it) },
-            selected = settings.textScale,
+            selected = settings.textScale.coerceAtLeast(1f),
             onPick = onTextScale,
             onDismiss = { dialog = OpenDialog.NONE }
         )

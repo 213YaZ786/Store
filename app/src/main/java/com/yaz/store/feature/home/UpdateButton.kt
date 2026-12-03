@@ -5,7 +5,7 @@ package com.yaz.store.feature.home
 //   app/src/main/java/com/yaz/dialer/feature/call/IncomingChoice.kt, rememberTinted): the same GlassLook copy with zoneTint and floatTint set,
 //   never a change to the shared shader; the tint is the theme's error colour at 0.66, as Dialer's deep glass;
 // - the glint is the front of Dialer's hang up wave (this app's copies of the panes kit, ui/component/GlassWave.kt, drawGlassWave): a soft
-//   band, a bright hairline on it and Android 12's sparkles in a band along the front (ui/component/SparkleRipple.kt, AOSP's RippleShader),
+//   band (no hairline, Suite U19) and Android 12's sparkles in a band along the front (ui/component/SparkleRipple.kt, AOSP's RippleShader),
 //   here from a point left of the button, so the front crosses it once and leaves; no wash behind it;
 // - it runs only while the button is on screen and the app is resumed: Modifier.onVisibilityChanged
 //   (https://developer.android.com/reference/kotlin/androidx/compose/ui/layout/package-summary#(androidx.compose.ui.Modifier).onVisibilityChanged(kotlin.Long,kotlin.Float,androidx.compose.ui.layout.RootCoordinates,kotlin.Function1))
@@ -14,13 +14,11 @@ package com.yaz.store.feature.home
 import android.os.Build
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
-import androidx.compose.material3.ShapeDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -52,7 +50,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.layout.onVisibilityChanged
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,6 +58,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import com.yaz.store.R
 import com.yaz.store.ui.component.BoldButton
+import com.yaz.store.ui.component.ReadableMinSize
 import com.yaz.store.ui.component.SparkleRipple
 import com.yaz.store.ui.component.sinkClickable
 import com.yaz.store.ui.glass.GlassLook
@@ -68,22 +67,26 @@ import kotlinx.coroutines.delay
 import kotlin.math.hypot
 
 /**
- * The button of an update: red glass, shining. Without glass, the plain accent button. Its corners are Material 3's
- * ShapeDefaults.Large, for what sits inside a card (androidx/androidx, compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Shapes.kt),
- * the glass, glint and wave drawn on that shape.
+ * The button of an update: red glass, shining. Without glass, Material's filled Button in error and onError. Its shape is the kit's
+ * pill (ButtonDefaults.outlinedShape), the glass, glint and wave drawn on that shape.
  */
 @Composable
 internal fun UpdateButton(
     onClick: () -> Unit,
     label: String,
     modifier: Modifier = Modifier,
-    shape: Shape = ShapeDefaults.Large,
+    // The kit's default pill, as every button (BoldButton's ButtonDefaults.outlinedShape).
+    shape: Shape = ButtonDefaults.outlinedShape,
     // The label's style when the button is not at Material's default size (Home's rows use the Medium size, titleMedium).
     labelStyle: TextStyle? = null
 ) {
     val glass = LocalGlass.current
     if (glass == null) {
-        BoldButton(onClick = onClick, modifier = modifier, filled = true, shape = shape) { UpdateLabel(label, Color.Unspecified, labelStyle) }
+        // Glass off: Material's filled Button in the scheme's error and onError (the kit's BoldButton given its colors).
+        val colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)
+        BoldButton(onClick = onClick, modifier = modifier, filled = true, shape = shape, colors = colors) {
+            UpdateLabel(label, MaterialTheme.colorScheme.onError, labelStyle)
+        }
         return
     }
     // The theme's error colour; by night its deep container, since the night's error is a pale pink that does not read as red glass.
@@ -96,13 +99,15 @@ internal fun UpdateButton(
     val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
     val shining = visible && resumed
     // One pass every few seconds, slow; nothing runs while the button is off screen or the app is not in front.
+    // The front moves: the theme's slow spatial spring (Material 3 Expressive's MotionScheme).
+    val glintSpec = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
     LaunchedEffect(shining) {
         progress.snapTo(0f)
         if (!shining) return@LaunchedEffect
         delay(600)
         while (true) {
             progress.snapTo(0f)
-            progress.animateTo(1f, tween(1500, easing = FastOutSlowInEasing))
+            progress.animateTo(1f, glintSpec)
             delay(3200)
         }
     }
@@ -111,6 +116,8 @@ internal fun UpdateButton(
         BoldButton(
             onClick = onClick,
             shape = shape,
+            // A filled kind in red glass: no outline (the kit's border goes on unfilled buttons only).
+            border = null,
             modifier = modifier
                 .onVisibilityChanged(minDurationMs = 0L, minFractionVisible = 0.1f) { visible = it }
                 .drawWithContent {
@@ -146,7 +153,7 @@ private fun UpdateLabel(label: String, color: Color, style: TextStyle?) {
         textAlign = TextAlign.Center,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
-        autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = size, stepSize = 0.5.sp)
+        autoSize = TextAutoSize.StepBased(minFontSize = ReadableMinSize, maxFontSize = size, stepSize = 0.5.sp)
     )
 }
 
@@ -169,7 +176,7 @@ internal fun GroupLabel(text: String) {
  * SMS's rememberGroupLabelSize does (https://github.com/213YaZ786/SMS, ui/component/GroupLabelSize.kt).
  */
 @Composable
-internal fun rememberGroupFontSize(labels: List<String>, style: TextStyle, textWidth: Dp, min: TextUnit = 9.sp): TextUnit {
+internal fun rememberGroupFontSize(labels: List<String>, style: TextStyle, textWidth: Dp, min: TextUnit = ReadableMinSize): TextUnit {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     return remember(labels, style, textWidth, min, density) {
@@ -192,8 +199,8 @@ private fun tintedLook(look: GlassLook, tint: Color) =
     GlassLook(look.dark, look.ground, look.halos, zoneTint = tint, floatTint = tint, accentTint = look.accentTint)
 
 /**
- * The front of Dialer's wave (drawGlassWave) from a point left of the button, at [progress] (0 to 1): a soft band of white, a bright
- * hairline on it, and the sparkles in a band along it. Fades out as it leaves.
+ * The front of Dialer's wave (drawGlassWave) from a point left of the button, at [progress] (0 to 1): a soft band of white and the
+ * sparkles in a band along it, no bright hairline (Suite U19, 2026-12-03). Fades out as it leaves.
  */
 private fun DrawScope.drawGlint(sparkle: SparkleRipple?, progress: Float) {
     val origin = Offset(-size.height, size.height / 2f)
@@ -202,7 +209,6 @@ private fun DrawScope.drawGlint(sparkle: SparkleRipple?, progress: Float) {
     if (radius < 1f) return
     val alpha = 1f - progress * progress * progress
     drawCircle(Color.White.copy(alpha = 0.26f * alpha), radius, origin, style = Stroke(width = 20.dp.toPx()))
-    drawCircle(Color.White.copy(alpha = 0.7f * alpha), radius, origin, style = Stroke(width = 1.5.dp.toPx()))
     if (sparkle != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         // The shader's ring sits at maxRadius x its progress, so it follows the front up to where its sparkles fade (GlassWave's span).
         sparkle.update(

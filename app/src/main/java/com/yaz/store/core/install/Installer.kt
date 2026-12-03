@@ -219,7 +219,10 @@ class Installer(private val context: Context, private val registry: SessionRegis
                 if (confirm == null) {
                     abandonActive()
                     _state.value = InstallState.Failed(
-                        InstallFailure("Android asked for a confirmation that Store could not check, so the installation was stopped.")
+                        InstallFailure(
+                            "Android asked for a confirmation that Store could not check, so the installation was stopped.",
+                            status = event.status
+                        )
                     )
                 } else {
                     _state.value = InstallState.Confirm(confirm)
