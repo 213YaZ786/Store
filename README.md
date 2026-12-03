@@ -4,6 +4,8 @@
 
 Installs our apps and keeps them up to date. No account, no tracking, no ads.
 
+<img src="fastlane/metadata/android/en-US/images/demo.gif" width="270" alt="Store in use"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="270" alt="Home"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="270" alt="An app's page">
+
 ## What it does
 
 - **Lists our apps**: the ones on your phone and the ones you can install.

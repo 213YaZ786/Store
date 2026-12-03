@@ -52,7 +52,11 @@ class HomeViewModel(
     private val catalog: Catalog,
     private val queue: InstallQueue,
     private val openings: Openings,
-    private val changes: PackageChanges
+    private val changes: PackageChanges,
+    // https://github.com/213YaZ786/Store/blob/main/app/src/main/java/com/yaz/store/feature/home/HomeViewModel.kt#refreshInstalled
+    // Its Installed.statuses(app, entries) read, the default, always, in the app. Optional so the store listing's JVM test
+    // (ListingScreenshotTest) can give the installed apps the certificate digests Robolectric's package manager cannot hold.
+    private val statusesOf: (List<StoreEntry>) -> List<AppStatus> = { entries -> Installed.statuses(app, entries) }
 ) : AndroidViewModel(app) {
 
     private val mutable = MutableStateFlow(HomeState())
@@ -98,7 +102,7 @@ class HomeViewModel(
     private fun refreshInstalled() {
         viewModelScope.launch {
             val entries = mutable.value.apps.map { it.entry }
-            val statuses = withContext(Dispatchers.IO) { Installed.statuses(app, entries) }
+            val statuses = withContext(Dispatchers.IO) { statusesOf(entries) }
             mutable.update { it.copy(apps = statuses) }
         }
     }
@@ -117,7 +121,7 @@ class HomeViewModel(
         job = viewModelScope.launch {
             var shown = emptyList<AppStatus>()
             val result = catalog.requestRepoUpdateRetrying(force) { each ->
-                val statuses = withContext(Dispatchers.IO) { Installed.statuses(app, each.entries) }
+                val statuses = withContext(Dispatchers.IO) { statusesOf(each.entries) }
                 shown = statuses
                 mutable.update { it.copy(loading = false, loaded = true, apps = statuses, error = each.error, listCached = each.listCached) }
             }
