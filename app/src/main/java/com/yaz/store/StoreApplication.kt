@@ -7,7 +7,14 @@ package com.yaz.store
 // Left out of Files' version: the Safe folder and the saved files' origins.
 import android.app.Application
 import com.yaz.store.core.apk.ApkBundle
+import com.yaz.store.core.install.InstallEvents
 import com.yaz.store.core.install.SessionRegistry
+import com.yaz.store.data.install.ConfirmNotices
+import com.yaz.store.data.install.UpdatedNotices
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import com.yaz.store.di.appModule
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
@@ -33,6 +40,18 @@ class StoreApplication : Application() {
         // Whether an activity is resumed, for the notification of a confirmation or a failure while Store is not in front (data/install/InstallNotices.kt).
         com.yaz.store.data.install.ConfirmNotices.register(this)
         val registry = koin.get<SessionRegistry>()
+        // The answers of sessions committed with Android's constraints, for the life of the process (data/install/InstallNotices.kt).
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
+            InstallEvents.events.collect { UpdatedNotices.onReceive(this@StoreApplication, it, registry) }
+        }
+        // Store's own update, told at its next start: the versionCode of the last start, kept in a small preferences file.
+        val prefs = getSharedPreferences("updated_notices", MODE_PRIVATE)
+        val previous = prefs.getLong("version_code", -1)
+        val versionCode = BuildConfig.VERSION_CODE.toLong()
+        if (previous != versionCode) prefs.edit().putLong("version_code", versionCode).apply()
+        if (previous in 0L until versionCode) android.os.Handler(mainLooper).postDelayed({
+            if (ConfirmNotices.mostRecentResumedActivity() == null) UpdatedNotices.showUpdated(this, packageName, getString(R.string.app_name))
+        }, 300L)
         Thread {
             ApkBundle.sweep(cacheDir)
             // A download a killed process left half way (the queue deletes its own after each try).

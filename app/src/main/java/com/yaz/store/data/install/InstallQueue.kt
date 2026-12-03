@@ -77,7 +77,11 @@ data class InstallJob(
     val bytesTotal: Long = 0,
     // https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/core/PkgInstallerStatusReceiver.kt#onReceive
     // The system's own text of a failed install (EXTRA_STATUS_MESSAGE, `message` of the source's PackageInstallerError), shown by the error dialog after [why]; null when there is none.
-    val detail: String? = null
+    val detail: String? = null,
+    /** Queued out of sight (the daily job, Android's unarchive): an update is committed gently and its end is told by a notice. */
+    val background: Boolean = false,
+    /** The id of Android's unarchive request this entry answers, null otherwise. */
+    val unarchiveId: Int? = null
 )
 
 /** What the queue needs from the phone and the network; the real one is StoreBackend, the tests give their own. */
@@ -97,7 +101,7 @@ interface InstallBackend {
     /** The signers (SHA-256, lower case) of the installed [packageName], null when it is not installed. */
     fun installedSigners(packageName: String): Set<String>?
 
-    /** Installs through the kit; [onState] sees each state; returns Done or Failed. A cancel abandons the session. Never called by two entries at once. */
+    /** Installs through the kit; [onState] sees each state; returns Done, Failed, or Waiting for a gentle commit. A cancel abandons the session. Never called by two entries at once. */
     suspend fun install(request: InstallRequest, onState: (InstallState) -> Unit): InstallState
 
     /** Abandons the session in progress. */
@@ -116,7 +120,10 @@ class InstallQueue(
     /** Store's own package: its entry is installed after every other one has ended. */
     private val ownPackage: String,
     /** Told after an entry is queued: the foreground service starts from it. */
-    private val onQueued: () -> Unit = {}
+    private val onQueued: () -> Unit = {},
+    // https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/core/PkgInstallerStatusReceiver.kt#onReceive
+    // Its STATUS_SUCCESS branch: a request not user initiated tells "Updated apps"; told here when an entry has installed.
+    private val onSuccess: (InstallJob) -> Unit = {}
 ) {
     private val mutable = MutableStateFlow<List<InstallJob>>(emptyList())
     private val lock = Any()
@@ -140,7 +147,7 @@ class InstallQueue(
      */
     // Source: GrapheneOS' App Store, core/InstallStart.kt, startPackageUpdate and startInstallTaskInner: one coroutine per package, all
     // started together (https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/core/InstallStart.kt).
-    fun enqueue(entry: StoreEntry, handOver: Boolean = false): Boolean {
+    fun enqueue(entry: StoreEntry, handOver: Boolean = false, background: Boolean = false, unarchiveId: Int? = null): Boolean {
         if (entry.apkName == null) return false
         var added = false
         synchronized(lock) {
@@ -150,7 +157,8 @@ class InstallQueue(
                     list
                 } else {
                     added = true
-                    list.filterNot { it.entry.packageName == entry.packageName } + InstallJob(entry, handOver, serials.incrementAndGet())
+                    list.filterNot { it.entry.packageName == entry.packageName } +
+                        InstallJob(entry, handOver, serials.incrementAndGet(), background = background, unarchiveId = unarchiveId)
                 }
             }
             if (added) {
@@ -229,8 +237,9 @@ class InstallQueue(
         // The end of the entry is shown once its file is gone (or kept, after a network failure).
         var end: (InstallJob) -> InstallJob = { it.copy(step = JobStep.DONE, confirm = null) }
         var keep = false
+        var installed = false
         try {
-            run(job, file)
+            installed = run(job, file)
         } catch (e: CancellationException) {
             // The session is abandoned by run itself, only if this entry held the install turn.
             throw e
@@ -256,9 +265,12 @@ class InstallQueue(
             if (keep && file.isFile && file.length() > 0) partial[name] = holds else file.delete()
         }
         change(job.serial, end)
+        // Installed now (a gentle commit is told later, when Android answers).
+        if (installed) onSuccess(job)
     }
 
-    private suspend fun run(job: InstallJob, file: File) {
+    /** True once Android has installed it; false when it was committed to wait for Android's constraints (InstallState.Waiting). */
+    private suspend fun run(job: InstallJob, file: File): Boolean {
         val entry = job.entry
         val name = entry.packageName
         val serial = job.serial
@@ -278,7 +290,7 @@ class InstallQueue(
         // Checked: it waits for its turn, still shown as CHECKING with the download full. Store's own entry lets every other one end first.
         cancelIfPackageVanished(job, isUpdate)
         if (name == ownPackage) waitForOthers(serial)
-        installLock.withLock {
+        return installLock.withLock {
             // Right before the commit, as InstallTask.run: cancelIfPackageVanished(), throwIfAppInstallationNotAllowed(), job.ensureActive().
             cancelIfPackageVanished(job, isUpdate)
             backend.throwIfAppInstallationNotAllowed()
@@ -290,7 +302,10 @@ class InstallQueue(
                 files = listOf(file),
                 source = InstallOrigin.STORE,
                 silent = true,
-                claimOwnership = true
+                claimOwnership = true,
+                // Out of sight, an update waits for Android's gentle constraints; never Store's own (Accrescent commits its self update normally).
+                gentle = job.background && isUpdate && name != ownPackage,
+                unarchiveId = job.unarchiveId
             )
             val result = try {
                 backend.install(request) { state ->
@@ -306,7 +321,8 @@ class InstallQueue(
                 throw e
             }
             when (result) {
-                is InstallState.Done -> Unit
+                is InstallState.Done -> true
+                is InstallState.Waiting -> false
                 is InstallState.Failed -> {
                     val pie = result.failure
                     // PkgInstallerStatusReceiver.onReceive: `if (coarseStatus == STATUS_FAILURE_ABORTED) return`, no dialog and no notification.

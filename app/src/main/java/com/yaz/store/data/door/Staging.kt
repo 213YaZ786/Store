@@ -41,7 +41,10 @@ class Staging(
     private val dir: File,
     /** The versionCode installed for a package, null when it is not installed. */
     private val installedVersion: (String) -> Long?,
-    private val commitTimeoutMs: Long = 120_000
+    private val commitTimeoutMs: Long = 120_000,
+    // https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/core/PkgInstallerStatusReceiver.kt#onReceive
+    // Its STATUS_SUCCESS branch for a request not user initiated: the door's install is told (UpdatedNotices) once Android says it is in.
+    private val onInstalled: (String) -> Unit = {}
 ) {
 
     private class Staged(val entry: StoreEntry, val file: File)
@@ -134,7 +137,10 @@ class Staging(
                     }
                 }
                 return when (outcome) {
-                    is InstallState.Done -> CommitResult.INSTALLED
+                    is InstallState.Done -> {
+                        onInstalled(pkg)
+                        CommitResult.INSTALLED
+                    }
                     null -> if (asked.isCompleted) {
                         backend.cancelInstall()
                         CommitResult.PENDING

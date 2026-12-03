@@ -9,7 +9,7 @@ package com.yaz.store.feature.settings
 // https://github.com/LineageOS/android_frameworks_base/blob/lineage-23.0/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSTileImpl.java#longClick
 // The version has no onClick: the grid draws it as plain text after the About tiles.
 // The tiles are Modules' SettingsTiles (ui/component), the choices its ChoiceDialog.
-// Store's own: "Check in the background" starts or cancels the once-a-day job (data/update, GrapheneOS' App Store AutoUpdatePrefs,
+// Store's own: "Update in the background" starts or cancels the once-a-day job (data/update, GrapheneOS' App Store AutoUpdatePrefs,
 // https://github.com/GrapheneOS/AppStore) and asks for the notification permission when it is missing, with Compose's permission launcher
 // (https://developer.android.com/training/permissions/requesting); "Download on" (Any network, Not when roaming, Wi-Fi only) is read by StoreBackend at each download and by the job.
 import android.Manifest

@@ -1,0 +1,9 @@
+Store installe nos apps et les garde à jour.
+
+Il liste nos apps : celles de votre téléphone et celles que vous pouvez installer. Vous les mettez à jour toutes ensemble ou une par une, et la page de chaque app dit ce que sa version apporte.
+
+Chaque fichier est vérifié avant d'être installé : il doit être signé par nous et avoir la taille et l'empreinte annoncées par sa publication. Une app installée par Store se met à jour sans question d'Android.
+
+Les mises à jour en arrière-plan sont votre choix, coupées tant que vous ne les activez pas.
+
+Pas de compte, pas de pistage, pas de publicité. La seule connexion de Store va vers GitHub, pour lire la liste de nos apps et télécharger leurs fichiers.

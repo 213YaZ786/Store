@@ -70,7 +70,7 @@
     <string name="settings_text_large">Large</string>
     <string name="settings_text_largest">Largest</string>
     <string name="settings_updates">Updates</string>
-    <string name="settings_background">Check in the background</string>
+    <string name="settings_background">Update in the background</string>
     <string name="settings_background_summary">Once a day, on the chosen network</string>
     <string name="settings_network">Download on</string>
     <string name="settings_network_any">Any network</string>
@@ -108,6 +108,12 @@
     <string name="channel_updates">Updates waiting</string>
     <string name="channel_confirmation">Confirmation required</string>
     <string name="channel_failed">Installs that failed</string>
+    <string name="channel_updated">Updated apps</string>
+    <string name="notice_updated">%1$s updated</string>
+    <plurals name="notice_updated_many">
+        <item quantity="one">%1$d app updated</item>
+        <item quantity="other">%1$d apps updated</item>
+    </plurals>
     <string name="channel_installs">Installs and updates</string>
     <string name="channel_installs_description">An app downloading and installing, with Cancel</string>
     <string name="notice_confirm_install">%1$s is ready to install</string>

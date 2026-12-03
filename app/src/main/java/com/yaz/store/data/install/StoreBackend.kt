@@ -91,7 +91,7 @@ class StoreBackend(
         val watcher = launch { installer.state.collect(onState) }
         try {
             installer.install(request)
-            installer.state.first { it is InstallState.Done || it is InstallState.Failed }
+            installer.state.first { it is InstallState.Done || it is InstallState.Failed || it is InstallState.Waiting }
         } finally {
             watcher.cancel()
         }

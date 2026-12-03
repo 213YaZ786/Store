@@ -20,7 +20,7 @@ appId: com.yaz.store.debug
 - assertVisible: "Updates"
 # Settings, from the dock.
 - tapOn: "Settings"
-- assertVisible: "Check in the background"
+- assertVisible: "Update in the background"
 - assertVisible: "Theme"
 - scrollUntilVisible:
     element: "Thanks"

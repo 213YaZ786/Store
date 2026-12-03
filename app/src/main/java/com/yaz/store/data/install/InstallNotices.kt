@@ -28,13 +28,15 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.yaz.store.MainActivity
 import com.yaz.store.R
+import com.yaz.store.core.install.InstallEvent
 import com.yaz.store.core.install.InstallMessages
+import com.yaz.store.core.install.SessionRegistry
 import com.yaz.store.data.catalog.Installed
 
 // not ported: the uninstall branch, the multi-package session branch and isPrivilegedInstaller's EXTRA_NOT_UNKNOWN_SOURCE (Store never uninstalls or
 // installs a group of packages in one session, and is not a privileged installer)
 // not ported: CH_AUTO_UPDATE_CONFIRMATION_REQUIRED and CH_AUTO_UPDATE_FAILED (the queue only runs what the person started)
-// not ported: the STATUS_SUCCESS branch, its completion channel, showAllUpToDateNotification and the "updated packages" notifications (not taken, Store's note)
+// not ported: the STATUS_SUCCESS branch and its "updated packages" notifications here (UpdatedNotices below), its completion channel, showAllUpToDateNotification
 // not ported: sessionCompletionChannels and getIntentSender (the install kit answers the queue)
 // not ported: EXTRA_LEGACY_STATUS and PackageInstallerError (the kit turns the status into words, see InstallQueue)
 // not ported: DetailsScreen.createPendingIntent and ErrorDialog.createPendingDialog (a notification opens the app, where Details shows the failure)
@@ -221,6 +223,8 @@ internal object ConfirmNotices {
                 // the pending actions are launched now: their notifications go, the cards and ConfirmWhileInFront show what they were about
                 pendingActions.toList().forEach { it.launch() }
                 pendingActions.clear()
+                // What was updated out of sight is seen now.
+                UpdatedNotices.cancelAll(activity)
             }
             // The source does not add the activity when it launched an intent, to avoid a race; here nothing is launched, so it is always added.
             if (!resumedActivities.contains(activity)) resumedActivities.add(activity)
@@ -231,4 +235,122 @@ internal object ConfirmNotices {
 
     // https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/ui/ActivityUtils.kt#mostRecentResumedActivity
     fun mostRecentResumedActivity(): Activity? = resumedActivities.lastOrNull()
+}
+
+// An update done out of sight (the door's "left", the background job, Android's unarchive), told once it is installed.
+// https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/Notifications.kt#init
+// https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/Notifications.kt#ch
+// https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/Notifications.kt#builder
+// https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/core/PkgInstallerStatusReceiver.kt#onReceive
+// GrapheneOS' channel "Updated apps" (CH_AUTO_UPDATE_UPDATED_PACKAGES: low importance, silent, no badge) and its STATUS_SUCCESS branch: a
+// request that was not user initiated shows one notification per package, "Updated %1$s to version %2$s", whose tap opens the app.
+// Changes: the title is "<App> updated" and the text the new version name; one notification per package (its name as the tag, so a
+// newer update replaces it) and, when there are several, a group summary as Android's notification groups ask
+// (developer.android.com/develop/ui/views/notifications/group); none while an activity of Store is resumed (ConfirmNotices), and they
+// are withdrawn when Store comes to the front.
+// not ported: onReceive (its STATUS_SUCCESS branch is showUpdated; the rest is ConfirmNotices' and the install kit's)
+// not ported: the other channels of init, maybeDeleteV1Channels and group (ConfirmNotices and InstallNotices create theirs; no old channel)
+// not ported: generateId (the package name is the tag), showAllUpToDateNotification (Store has no status notice)
+internal object UpdatedNotices {
+    const val CH_AUTO_UPDATE_UPDATED_PACKAGES = "updated_apps"
+    const val GROUP_AUTO_UPDATE_JOB = "com.yaz.store.UPDATED_APPS"
+    const val ID_UPDATED = 7600
+    const val SUMMARY_ID = 7601
+
+    fun init(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannels(listOf(ch(context, CH_AUTO_UPDATE_UPDATED_PACKAGES, R.string.channel_updated)))
+    }
+
+    private fun ch(context: Context, id: String, title: Int, importance: Int = NotificationManager.IMPORTANCE_LOW, silent: Boolean = true): NotificationChannel {
+        val c = NotificationChannel(id, context.getText(title), importance)
+        if (silent) {
+            c.setSound(null, null)
+            c.enableVibration(false)
+        }
+        c.setShowBadge(false)
+        return c
+    }
+
+    fun builder(context: Context, channel: String): NotificationCompat.Builder {
+        val open = PendingIntent.getActivity(
+            context, 2, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return NotificationCompat.Builder(context, channel).apply {
+            setGroup(GROUP_AUTO_UPDATE_JOB)
+            setShowWhen(true)
+            setAutoCancel(true)
+            setSilent(true)
+            setSmallIcon(R.drawable.ic_stat_store)
+            setContentIntent(open)
+        }
+    }
+
+    /** [pkgName] was installed out of sight: its notification, unless Store is in front or notifications are off. */
+    fun showUpdated(context: Context, pkgName: String, label: String? = null) {
+        if (ConfirmNotices.mostRecentResumedActivity() != null) return
+        val manager = NotificationManagerCompat.from(context)
+        if (!manager.areNotificationsEnabled()) return
+        val versionName = Installed.read(context, pkgName)?.versionName ?: return
+        val pkgLabel = label ?: runCatching {
+            context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(pkgName, 0)).toString()
+        }.getOrDefault(pkgName)
+        init(context)
+        builder(context, CH_AUTO_UPDATE_UPDATED_PACKAGES).run {
+            setContentTitle(context.getString(R.string.notice_updated, pkgLabel))
+            setContentText(versionName)
+            runCatching { manager.notify(pkgName, ID_UPDATED, build()) }
+        }
+        showSummary(context)
+    }
+
+    // The group summary of Android's notification groups (setGroupSummary, an InboxStyle with a line per notification), only for two or more.
+    private fun showSummary(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val shown = manager.activeNotifications.filter { it.id == ID_UPDATED }
+        if (shown.size < 2) {
+            manager.cancel(SUMMARY_ID)
+            return
+        }
+        val title = context.resources.getQuantityString(R.plurals.notice_updated_many, shown.size, shown.size)
+        val style = NotificationCompat.InboxStyle().setBigContentTitle(title)
+        shown.forEach { style.addLine(it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)) }
+        builder(context, CH_AUTO_UPDATE_UPDATED_PACKAGES).run {
+            setContentTitle(title)
+            setStyle(style)
+            setGroupSummary(true)
+            runCatching { manager.notify(SUMMARY_ID, build()) }
+        }
+    }
+
+    // https://github.com/accrescent/accrescent/blob/main/app/src/main/java/app/accrescent/client/receivers/InstallerSessionCommitBroadcastReceiver.kt#onReceive
+    // Accrescent's receiver of a committed session's answer, here for the sessions committed with Android's constraints
+    // (InstallState.Waiting, recorded as waiting by the install kit's SessionRegistry, the source's installSessionRepository):
+    // STATUS_SUCCESS sends the success notification (showUpdated, its sendSuccessNotification); STATUS_PENDING_USER_ACTION cannot be
+    // shown out of sight, so the session is abandoned and the update stays for Home; any failure only ends the record (the update stays
+    // in the "N updates" notice). The answers come through the install kit's InstallEvents (StoreApplication collects them).
+    /** One answer of Android's installer; nothing for a session that is not a waiting one. */
+    fun onReceive(context: Context, intent: InstallEvent, installSessionRepository: SessionRegistry) {
+        val status = intent.status
+        val sessionId = intent.sessionId
+        val appId = installSessionRepository.waitingPkgName(sessionId) ?: return
+        when (status) {
+            PackageInstaller.STATUS_SUCCESS -> {
+                installSessionRepository.forget(sessionId)
+                showUpdated(context, appId)
+            }
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                installSessionRepository.forget(sessionId)
+                runCatching { context.packageManager.packageInstaller.abandonSession(sessionId) }
+            }
+            else -> installSessionRepository.forget(sessionId)
+        }
+    }
+
+    /** Store came to the front: every "updated" notification goes. */
+    fun cancelAll(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        manager.activeNotifications.filter { it.id == ID_UPDATED || it.id == SUMMARY_ID }.forEach { manager.cancel(it.tag, it.id) }
+    }
 }

@@ -1,0 +1,9 @@
+Store installs our apps and keeps them up to date.
+
+It lists our apps: the ones on your phone and the ones you can install. You update them all at once or one by one, and each app's page says what is new in its version.
+
+Every file is checked before it is installed: it must be signed by us and match the size and fingerprint its release announces. An app that Store installed updates without a question from Android.
+
+Updates in the background are your choice, off until you turn them on.
+
+No account, no tracking, no ads. Store's only connection is to GitHub, to read the list of our apps and download their files.

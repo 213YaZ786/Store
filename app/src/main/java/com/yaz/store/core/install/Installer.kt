@@ -45,13 +45,17 @@ enum class InstallOrigin { LOCAL_FILE, STORE }
  * The APKs to install: the base and the chosen splits, written to the session in this order.
  * [silent]: ask Android for no question (it keeps asking unless the installer may skip it, see SessionChoices).
  * [claimOwnership]: ask to become the update owner, which counts on a first install only.
+ * [gentle]: commit with Android's gentle update constraints (API 34, the app not in use), answered later to the receiver.
+ * [unarchiveId]: the id of Android's unarchive request this install answers (API 35), null for any other install.
  */
 class InstallRequest(
     val packageName: String,
     val files: List<File>,
     val source: InstallOrigin = InstallOrigin.LOCAL_FILE,
     val silent: Boolean = false,
-    val claimOwnership: Boolean = false
+    val claimOwnership: Boolean = false,
+    val gentle: Boolean = false,
+    val unarchiveId: Int? = null
 )
 
 /** What a request asks of the session's parameters at one Android level; a plain value so a test can read it. */
@@ -82,6 +86,36 @@ data class SessionChoices(val packageSource: Int?, val noUserAction: Boolean, va
     }
 }
 
+// https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/core/InstallTask.kt#makeSessionParams
+// https://github.com/accrescent/accrescent/blob/main/app/src/main/java/app/accrescent/client/data/appmanager/AppManager.kt#createSessionParams
+// What a store's session sets beyond SessionChoices: GrapheneOS' install scenario (INSTALL_SCENARIO_BULK for an update, FAST for an
+// install), setApplicationEnabledSettingPersistent from API 34 (both models: an app turned off stays off after its update) and
+// Accrescent's setUnarchiveId from API 35. Only for a store's install: a file the person opens keeps the platform's defaults.
+// not ported: makeSessionParams, createSessionParams (their names: SessionExtras.of with applyTo is their port; setAppPackageName,
+// setSize, setRequireUserAction, setPackageSource and setRequestUpdateOwnership are set by Installer.install and SessionChoices)
+// not ported: setAppLabel (the label of a release is not checked before the APK is read; Android takes the APK's own)
+data class SessionExtras(val installScenario: Int?, val applicationEnabledSettingPersistent: Boolean, val unarchiveId: Int?) {
+
+    /** Sets these on [sessionParams], each call only where the platform has it. */
+    fun applyTo(sessionParams: PackageInstaller.SessionParams) {
+        if (installScenario != null) sessionParams.setInstallScenario(installScenario)
+        if (applicationEnabledSettingPersistent) sessionParams.setApplicationEnabledSettingPersistent()
+        if (unarchiveId != null) sessionParams.setUnarchiveId(unarchiveId)
+    }
+
+    companion object {
+        /** The extras for [request] on a phone at [sdk]; [isUpdate]: the package is installed already (GrapheneOS' params.isUpdate). */
+        fun of(request: InstallRequest, sdk: Int, isUpdate: Boolean): SessionExtras {
+            if (request.source != InstallOrigin.STORE) return SessionExtras(null, false, null)
+            return SessionExtras(
+                installScenario = if (isUpdate) PackageManager.INSTALL_SCENARIO_BULK else PackageManager.INSTALL_SCENARIO_FAST,
+                applicationEnabledSettingPersistent = sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+                unarchiveId = request.unarchiveId?.takeIf { sdk >= Build.VERSION_CODES.VANILLA_ICE_CREAM }
+            )
+        }
+    }
+}
+
 sealed interface InstallState {
     data object Idle : InstallState
     data class Writing(val written: Long, val total: Long) : InstallState
@@ -91,6 +125,9 @@ sealed interface InstallState {
     data class Confirm(val intent: Intent) : InstallState
     data class Done(val packageName: String) : InstallState
     data class Failed(val failure: InstallFailure) : InstallState
+    // https://github.com/accrescent/accrescent/blob/main/app/src/main/java/app/accrescent/client/data/appmanager/AppManager.kt#downloadAndInstall
+    /** Committed with commitSessionAfterInstallConstraintsAreMet: Android installs it once the app is not in use, and answers the receiver then. */
+    data class Waiting(val packageName: String) : InstallState
 }
 
 class Installer(private val context: Context, private val registry: SessionRegistry) {
@@ -115,20 +152,22 @@ class Installer(private val context: Context, private val registry: SessionRegis
             val installer = context.packageManager.packageInstaller
             var committed = false
             try {
+                val isUpdate = isInstalled(request.packageName)
                 val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                     setAppPackageName(request.packageName)
                     setSize(total)
                     setInstallReason(PackageManager.INSTALL_REASON_USER)
-                    SessionChoices.of(request, Build.VERSION.SDK_INT, isInstalled(request.packageName)).applyTo(this)
+                    SessionChoices.of(request, Build.VERSION.SDK_INT, isUpdate).applyTo(this)
+                    SessionExtras.of(request, Build.VERSION.SDK_INT, isUpdate).applyTo(this)
                 }
+                // Created and recorded under the registry's lock, so the start-up sweep never sees it unrecorded.
                 val id = try {
-                    installer.createSession(params)
+                    registry.createSession { installer.createSession(params) }
                 } catch (e: Exception) {
                     fail(InstallMessages.SESSION_CREATE)
                     return@withContext
                 }
                 sessionId = id
-                registry.record(id)
                 installer.openSession(id).use { session ->
                     var written = 0L
                     var shown = 0L
@@ -152,7 +191,7 @@ class Installer(private val context: Context, private val registry: SessionRegis
                         }
                     }
                     _state.value = InstallState.Writing(total, total)
-                    val result = PendingIntent.getBroadcast(
+                    val pendingIntent = PendingIntent.getBroadcast(
                         context,
                         id,
                         Intent(context, InstallResultReceiver::class.java)
@@ -163,7 +202,36 @@ class Installer(private val context: Context, private val registry: SessionRegis
                     // Before the commit: Android may answer before commit returns.
                     _state.value = InstallState.Working
                     committed = true
-                    session.commit(result.intentSender)
+                    // https://github.com/accrescent/accrescent/blob/main/app/src/main/java/app/accrescent/client/data/appmanager/AppManager.kt#downloadAndInstall
+                    // The gentle path of Accrescent's downloadAndInstall: an update committed after Android's install constraints are met
+                    // (GENTLE_UPDATE: the app not in the foreground, no call), at most 3 days, from API 34; a SecurityException (no longer the
+                    // installer of record) falls back to committing the usual way. Its result reaches the receiver later, maybe in another
+                    // process: the session leaves this installer and is recorded as waiting, so the start-up sweep keeps it.
+                    // not ported: downloadAndInstall's download, checks and verifyPackageInfo (the app's own queue does them before)
+                    if (request.gentle && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        sessionId = -1
+                        registry.waiting(id, request.packageName, System.currentTimeMillis())
+                        _state.value = InstallState.Waiting(request.packageName)
+                        try {
+                            context
+                                .packageManager
+                                .packageInstaller
+                                .commitSessionAfterInstallConstraintsAreMet(
+                                    id,
+                                    pendingIntent.intentSender,
+                                    PackageInstaller.InstallConstraints.GENTLE_UPDATE,
+                                    GENTLE_UPDATE_CONSTRAINT_TIMEOUT_MILLIS,
+                                )
+                        } catch (e: SecurityException) {
+                            registry.forget(id)
+                            registry.record(id)
+                            sessionId = id
+                            _state.value = InstallState.Working
+                            session.commit(pendingIntent.intentSender)
+                        }
+                    } else {
+                        session.commit(pendingIntent.intentSender)
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -253,6 +321,9 @@ class Installer(private val context: Context, private val registry: SessionRegis
     companion object {
         private const val BUFFER = 64 * 1024
         private const val SHOWN_STEP = 256 * 1024L
+
+        /** Accrescent's GENTLE_UPDATE_CONSTRAINT_TIMEOUT_MILLIS: 3 days. */
+        const val GENTLE_UPDATE_CONSTRAINT_TIMEOUT_MILLIS = 259200000L
 
         /** An app of the system image, or an update of one. */
         fun isSystem(flags: Int): Boolean =

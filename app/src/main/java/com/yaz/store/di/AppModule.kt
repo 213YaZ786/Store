@@ -28,6 +28,7 @@ import com.yaz.store.data.catalog.phoneLocaleTags
 import com.yaz.store.data.install.InstallQueue
 import com.yaz.store.data.install.InstallService
 import com.yaz.store.data.install.StoreBackend
+import com.yaz.store.data.install.UpdatedNotices
 import com.yaz.store.data.net.ReleaseNet
 import com.yaz.store.data.sparse.SparseApk
 import com.yaz.store.data.sparse.SparseInspector
@@ -81,7 +82,9 @@ val appModule = module {
             File(app.cacheDir, DOWNLOADS),
             CoroutineScope(SupervisorJob() + Dispatchers.IO),
             ownPackage = BuildConfig.APPLICATION_ID,
-            onQueued = { InstallService.onQueued(app) }
+            onQueued = { InstallService.onQueued(app) },
+            // Out of sight (the daily job, Android's unarchive): told once installed, as GrapheneOS tells a request not user initiated.
+            onSuccess = { job -> if (job.background || job.unarchiveId != null) UpdatedNotices.showUpdated(app, job.entry.packageName, job.entry.label) }
         )
     }
     // The door (data/door): the update kit's "opened" and "left" calls. Its own installer, so a door install never meets the queue's
@@ -97,7 +100,10 @@ val appModule = module {
     single {
         val app = androidContext()
         val backend = StoreBackend(app, get(), get(), Installer(app, get()), network = { getAutoUpdateJobNetworkTypePref(get<SettingsStore>().current) })
-        Staging(backend, File(app.cacheDir, DOWNLOADS), installedVersion = { Installed.read(app, it)?.versionCode })
+        Staging(
+            backend, File(app.cacheDir, DOWNLOADS), installedVersion = { Installed.read(app, it)?.versionCode },
+            onInstalled = { UpdatedNotices.showUpdated(app, it) }
+        )
     }
     single {
         val app = androidContext()

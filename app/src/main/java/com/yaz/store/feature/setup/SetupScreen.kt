@@ -139,7 +139,7 @@ fun SetupScreen(onStart: (origin: Offset) -> Unit) {
             }
         },
         onAllowNotifications = { requestNotification.launch(Manifest.permission.POST_NOTIFICATIONS) },
-        // The code path of Settings' "Check in the background": the setting, the job, and the notification permission it needs.
+        // The code path of Settings' "Update in the background": the setting, the job, and the notification permission it needs.
         onBackground = {
             val on = !settings.current.backgroundCheck
             settings.update { it.copy(backgroundCheck = on) }

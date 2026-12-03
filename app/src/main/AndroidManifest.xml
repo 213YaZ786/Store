@@ -54,6 +54,7 @@
         android:enableOnBackInvokedCallback="false"
         android:usesCleartextTraffic="false"
         android:networkSecurityConfig="@xml/network_security_config"
+        android:intentMatchingFlags="enforceIntentFilter"
         android:memtagMode="sync">
 
         <activity
@@ -66,7 +67,23 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Android's "App details" for an app Store installed: its page, as Accrescent's manifest
+                 (https://github.com/accrescent/accrescent/blob/main/app/src/main/AndroidManifest.xml). It only shows. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SHOW_APP_INFO" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
+
+        <!-- Android 15 asks the installer of an archived app to bring it back; sent by the system only, so not exported
+             (Accrescent's UnarchiveRequestBroadcastReceiver declaration). -->
+        <receiver
+            android:name=".data.install.UnarchiveRequestBroadcastReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.UNARCHIVE_PACKAGE" />
+            </intent-filter>
+        </receiver>
 
         <!-- Reads every APK from outside, in a process of its own with no permission, no files and no network.
              Pattern of the safemedia kit's DecoderService. -->
@@ -103,7 +120,7 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
-        <!-- The once-a-day check, scheduled only while Settings' "Check in the background" is on (GrapheneOS' App Store UpdateCheckJob).
+        <!-- The once-a-day update, scheduled only while Settings' "Update in the background" is on (GrapheneOS' App Store UpdateCheckJob).
              Only the system may bind it. -->
         <service
             android:name=".data.update.UpdateCheckJob"

@@ -55,6 +55,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.yaz.store.AppInfoIntent
 import com.yaz.store.R
 import com.yaz.store.data.catalog.Catalog
 import com.yaz.store.data.catalog.Openings
@@ -107,7 +108,7 @@ object Routes {
  * pages always clear the dock), Readable (Frontr's reading width: the guide keeps its own 720 dp)
  */
 @Composable
-fun StoreApp() {
+fun StoreApp(showApp: String? = null, onShown: () -> Unit = {}) {
     val nav = rememberNavController()
     val store: SettingsStore = koinInject()
     val context = LocalContext.current
@@ -164,6 +165,20 @@ fun StoreApp() {
         }
         activity.addOnNewIntentListener(listener)
         onDispose { activity.removeOnNewIntentListener(listener) }
+    }
+
+    // Android's "App details" (MainActivity, GrapheneOS' MainActivity): the package's page over Home, popping up to Home, once the list
+    // holds it; a loaded list without it leaves Home as it is.
+    LaunchedEffect(showApp, state.loaded, state.apps) {
+        val pkg = showApp ?: return@LaunchedEffect
+        val pkgState = AppInfoIntent.pkgState(pkg, state.apps)
+        if (pkgState != null) {
+            nav.navigate(Routes.app(pkgState)) { popUpTo(Routes.HOME) }
+            scope.launch { pager.scrollToPage(0) }
+            onShown()
+        } else if (state.loaded && !state.loading) {
+            onShown()
+        }
     }
 
     // The pages' scale reads the theme's default spatial spring, their fades its default effects spring, as Frontr's NavHost.

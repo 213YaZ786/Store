@@ -96,11 +96,16 @@ object Installed {
         AppStatus(it, stateOf(it, facts, Build.VERSION.SDK_INT, context.packageName), facts, handOver(facts, context.packageName))
     }
 
-    /** The facts of [packageName], or null when it is not installed (or not visible to Store). */
-    fun read(context: Context, packageName: String): InstalledFacts? {
+    /**
+     * The facts of [packageName], or null when it is not installed (or not visible to Store). [archived]: an app Android archived counts
+     * too (PackageManager.MATCH_ARCHIVED_PACKAGES, API 35), for its signers when Android asks to unarchive it.
+     */
+    fun read(context: Context, packageName: String, archived: Boolean = false): InstalledFacts? {
         val pm = context.packageManager
+        val flags = PackageManager.GET_SIGNING_CERTIFICATES.toLong() or
+            (if (archived && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) PackageManager.MATCH_ARCHIVED_PACKAGES else 0L)
         val info = try {
-            pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()))
+            pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(flags))
         } catch (e: PackageManager.NameNotFoundException) {
             return null
         }
