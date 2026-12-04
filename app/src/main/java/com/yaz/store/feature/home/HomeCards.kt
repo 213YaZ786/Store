@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -50,6 +51,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.isSpecified
 import java.text.NumberFormat
 import android.text.format.Formatter
 import androidx.compose.ui.platform.LocalContext
@@ -66,6 +68,7 @@ import com.yaz.store.data.install.InstallJob
 import com.yaz.store.data.install.JobStep
 import com.yaz.store.ui.component.BoldButton
 import com.yaz.store.ui.component.LinearWavyProgress
+import com.yaz.store.ui.component.LocalGroupLabelLines
 import com.yaz.store.ui.component.QuietButton
 import com.yaz.store.ui.component.SegmentedGap
 import com.yaz.store.ui.component.ZoneSurface
@@ -269,10 +272,25 @@ internal fun AppRow(
 private val IconSlot = 56.dp
 internal val MediumHeight = 56.dp
 
-/** The label of a Medium button: titleMedium (16 sp), wrapping between words; in a group, at the group's one size ([fontSize]). */
+/**
+ * The label of a Medium button: titleMedium (16 sp), wrapping between words; in a group, at the group's one size ([fontSize]) and
+ * as many lines as the group's tallest label (the kit's LocalGroupLabelLines, BasicText's minLines), so the page's buttons have one
+ * height in every row.
+ * https://github.com/androidx/androidx/blob/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/text/BasicText.kt#BasicText
+ * not ported: the rest of BasicText (selection, autoSize, the AnnotatedString form): Material's Text passes minLines to it.
+ */
 @Composable
 internal fun MediumLabel(text: String, fontSize: TextUnit = TextUnit.Unspecified) {
-    Text(text, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, fontSize = fontSize)
+    val minLines = if (fontSize.isSpecified) LocalGroupLabelLines.current else 1
+    if (minLines > 1) {
+        // minLines pads below the text: a silent, clear copy holds the group's height, the label is centred over it (the kit's TileLabel).
+        Box(contentAlignment = Alignment.Center) {
+            Text(text, Modifier.clearAndSetSemantics {}, color = Color.Transparent, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, fontSize = fontSize, minLines = minLines)
+            Text(text, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, fontSize = fontSize)
+        }
+    } else {
+        Text(text, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, fontSize = fontSize)
+    }
 }
 
 // The failed row's details button, moved out of AppRow so the app page has the same one:

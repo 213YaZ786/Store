@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -25,6 +26,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -105,7 +107,18 @@ fun BalancedFlow(
         // whole group); the TileLabels below read it, none sizes itself.
         val tileWidth = ((if (fill) available else rowWidth) - gap * (inRow - 1)) / inRow
         val labelSize = rememberGroupLabelSize(labels, style, tileWidth - side * 2)
-        CompositionLocalProvider(LocalGroupLabelSize provides labelSize) {
+        // How many lines the group's tallest label takes at the group's size in the width a label gets, words wrapping
+        // (androidx's TextMeasurer.measure, softWrap with a maxWidth constraint, TextLayoutResult.lineCount:
+        // https://github.com/androidx/androidx/blob/androidx-main/compose/ui/ui-text/src/commonMain/kotlin/androidx/compose/ui/text/TextMeasurer.kt#measure).
+        // FlowRow's fillMaxRowHeight evens one row only; every label keeps this many lines (BasicText's minLines), so
+        // every tile of the group has one height in every row. Labels that all fit one line give 1: nothing changes.
+        val labelLines = remember(labels, style, labelSize, tileWidth, side, density) {
+            val maxWidth = with(density) { (tileWidth - side * 2).roundToPx() }
+            val look = if (labelSize.isSpecified && labelSize.value < style.fontSize.value) style.copy(fontSize = labelSize) else style
+            if (maxWidth <= 0) 1
+            else labels.maxOf { measurer.measure(it, look, softWrap = true, constraints = Constraints(maxWidth = maxWidth)).lineCount }.coerceAtLeast(1)
+        }
+        CompositionLocalProvider(LocalGroupLabelSize provides labelSize, LocalGroupLabelLines provides labelLines) {
             FlowRow(
                 if (fill) Modifier.fillMaxWidth() else Modifier.width(rowWidth),
                 horizontalArrangement = Arrangement.spacedBy(gap),
@@ -120,6 +133,14 @@ fun BalancedFlow(
 
 /** The size a [BalancedFlow] computed for its group; unspecified outside one, where a label sizes itself. */
 val LocalGroupLabelSize = compositionLocalOf { TextUnit.Unspecified }
+
+/**
+ * The lines a [BalancedFlow]'s tallest label takes at the group's size (TextMeasurer.measure's lineCount,
+ * https://github.com/androidx/androidx/blob/androidx-main/compose/ui/ui-text/src/commonMain/kotlin/androidx/compose/ui/text/TextMeasurer.kt#measure);
+ * every label of the group keeps that many (BasicText's minLines). 1 outside one.
+ * not ported: the rest of TextMeasurer (its layout cache and the AnnotatedString overloads: the labels are plain strings).
+ */
+val LocalGroupLabelLines = compositionLocalOf { 1 }
 
 /**
  * A halo in the page's own colour for plain text drawn over messages: a TextStyle shadow, offset 0, blur 12 dp,
@@ -150,11 +171,22 @@ fun HaloStack(modifier: Modifier = Modifier, draw: @Composable (Modifier) -> Uni
 fun TileLabel(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier, halo: Boolean = false) {
     val group = LocalGroupLabelSize.current
     val grouped = group.isSpecified
+    // In a group, the group's line count as BasicText's minLines (androidx's BasicText: 1 <= minLines <= maxLines), so a
+    // one line label is as high as the group's tallest.
+    // https://github.com/androidx/androidx/blob/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/text/BasicText.kt#BasicText
+    // not ported: the rest of BasicText (selection, autoSize's layout passes, the AnnotatedString form).
+    val lines = LocalGroupLabelLines.current
     val size = if (grouped && group.value < style.fontSize.value) group else style.fontSize
     val shadow = if (halo) haloShadow() else null
     val look = style.copy(color = color, textAlign = TextAlign.Center, fontSize = size, shadow = shadow ?: style.shadow)
     val draw: @Composable (Modifier) -> Unit = { m ->
-        if (grouped) {
+        if (grouped && lines > 1) {
+            // minLines pads below the text: a silent, clear copy holds the group's height, the label is centred over it.
+            Box(m, contentAlignment = Alignment.Center) {
+                BasicText(text, Modifier.clearAndSetSemantics {}, style = look.copy(color = Color.Transparent, shadow = null), minLines = lines)
+                BasicText(text, style = look)
+            }
+        } else if (grouped) {
             BasicText(text, m, style = look)
         } else {
             BasicText(text, m, style = look, autoSize = TextAutoSize.StepBased(minFontSize = ReadableMinSize, maxFontSize = style.fontSize, stepSize = 0.5.sp))
