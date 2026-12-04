@@ -54,7 +54,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -65,8 +65,6 @@ import com.yaz.store.ui.glass.rememberGlassBackdrop
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -145,7 +143,7 @@ fun FloatingTop(
 ) {
     // Under a large title (FloatingFrame's [largeTitle]) the small one fades in as the large one
     // leaves: Material 3's LargeTopAppBar cross-fades its two titles on collapsedFraction,
-    // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/AppBar.kt
+    // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/AppBar.kt#LargeTopAppBar
     // The large title is the screen's heading for TalkBack, so the small one is hidden from it.
     val collapse = LocalTitleCollapse.current
     Row(
@@ -154,23 +152,19 @@ fun FloatingTop(
     ) {
         // Both action slots keep their room, so the name or the centre slot stays centred.
         Box(Modifier.size(TopActionSize), contentAlignment = Alignment.Center) { leading?.invoke() }
-        // A gap on each side; a long name wraps between words on two lines (the row grows, it has a
-        // minimum height only), and a word too wide for the room shrinks as the last resort: Compose's
-        // TextAutoSize.StepBased (https://developer.android.com/develop/ui/compose/text/autosize).
+        // A gap on each side; a long name wraps on as many lines as it needs (the row grows, it has a
+        // minimum height only, and FloatingFrame gives the content the header's real height), and a word
+        // too wide for the room shrinks as the last resort, never under ReadableMinSize, then breaks:
+        // WholeText (GroupLabelSize.kt). Never cut, never an ellipsis.
         Box(Modifier.weight(1f).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
             when {
                 center != null -> center()
-                title != null -> BasicText(
+                title != null -> WholeText(
                     title,
                     // Every title in the accent (the user, 2026-10-31), as SettingsTiles' SettingsSectionTitle.
-                    style = MaterialTheme.typography.headlineSmall.copy(color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    autoSize = TextAutoSize.StepBased(
-                        minFontSize = ReadableMinSize,
-                        maxFontSize = MaterialTheme.typography.headlineSmall.fontSize,
-                        stepSize = 0.5.sp
-                    ),
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center,
                     modifier = if (collapse == null) Modifier.semantics { heading() }
                     else Modifier
                         .graphicsLayer { alpha = ((collapse() - 0.5f) * 2f).coerceIn(0f, 1f) }
@@ -186,14 +180,11 @@ fun FloatingTop(
 @Composable
 fun TitlePill(title: String) {
     FloatingPane(shape = CircleShape) {
-        // Wraps between words on two lines, a word too wide shrinks last (TextAutoSize.StepBased).
-        val style = MaterialTheme.typography.titleMedium
-        BasicText(
+        // Wraps on the lines it needs, a word too wide shrinks last (WholeText), never cut.
+        WholeText(
             title,
-            style = style.copy(color = MaterialTheme.colorScheme.primary),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            autoSize = TextAutoSize.StepBased(minFontSize = ReadableMinSize, maxFontSize = style.fontSize, stepSize = 0.5.sp),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
         )
     }
@@ -242,14 +233,31 @@ fun FloatingAction(icon: ImageVector, label: String, onClick: () -> Unit, tint: 
  * scrolls and flings the content, and collapses the large title, as a drag on the content does; a tap still
  * reaches the pane. This is AppBarLayout's behaviour, where a drag that starts on the app bar, past the touch
  * slop, scrolls with the content and flings with a VelocityTracker (Material Components'
- * https://github.com/material-components/material-components-android/blob/master/lib/java/com/google/android/material/appbar/HeaderBehavior.java),
+ * https://github.com/material-components/material-components-android/blob/master/lib/java/com/google/android/material/appbar/HeaderBehavior.java#onTouchEvent),
  * done the Compose way: Modifier.scrollable on the header drives the content's own ScrollableState
- * (https://github.com/androidx/androidx/blob/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/gestures/Scrollable.kt).
+ * (https://github.com/androidx/androidx/blob/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/gestures/Scrollable.kt#scrollable).
  * [reverseLayout] is the content list's own (a thread laid out from the bottom), so a drag goes the same way
  * as on the list (ScrollableDefaults.reverseDirection). [softEdge] off draws the content whole under the header,
  * for a list that must show every line up to the window's top (SMS's conversation), as
- * View.setVerticalFadingEdgeEnabled(false) (https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/view/View.java). Floating pieces over the content (the [overlay], a
+ * View.setVerticalFadingEdgeEnabled(false) (https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/view/View.java#setVerticalFadingEdgeEnabled). Floating pieces over the content (the [overlay], a
  * [FloatingDock] inside it) take the same drag from [LocalFrameScroll]. Without [scroll] nothing changes.
+ *
+ * Laid out as Material 3's Scaffold lays out its top bar and body: the header is subcomposed and measured first, the
+ * content's padding is set from its height, and only then is the content subcomposed and measured, all in one layout
+ * pass, so no frame ever draws the content's first rows under the header, the first one included, and a header that
+ * grows later (a title that wraps, a field appearing) moves the content in the same pass. The overlay is subcomposed
+ * last and drawn over both. The header and the body are lambdas made in composition and handed to subcompose, as
+ * ScaffoldLayout hands its topBar.
+ * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Scaffold.kt#ScaffoldLayout
+ * not ported: ScaffoldLayout (its steps are FloatingFrame's layout below)
+ * not ported: snackbar, fab, FabPlacement, FabSpacing, bottomBar, contentWindowInsets (ScaffoldLayout's; the dock and
+ * every other floating piece are the [overlay], [bottom] is the room the caller gives, the header holds the status bar)
+ * not ported: onInterceptTouchEvent, onTouchEvent, canDragView, ensureVelocityTracker, fling, onFlingFinished (HeaderBehavior's View touch handling; Modifier.scrollable on the header does the drag and the fling)
+ * not ported: scroll, scrollRangeForDragFling, maxDragOffset, headerTopBottomOffset, topBottomOffsetForScrollingSibling (HeaderBehavior's View offsets; Compose scrolls the content's own state)
+ * not ported: scrollable (Compose's own modifier, called as it is)
+ * not ported: ExitUntilCollapsedScrollBehavior, onPreScroll, onPostFling (Material's own, used through TopAppBarDefaults.exitUntilCollapsedScrollBehavior; only its onPostScroll's sum is taken)
+ * not ported: LargeTopAppBar (only its cross-fade of the two titles, see FloatingTop)
+ * not ported: FadedEdgeBox (its gradient is softTopEdge's), getTopFadingEdgeStrength (its ratio is edgeStrength)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -266,7 +274,8 @@ fun FloatingFrame(
     val density = LocalDensity.current
     val look = LocalGlass.current
     val backdrop = rememberGlassBackdrop()
-    // The header's own height; with a large title, only the part above it (status bar and top row).
+    // The header's own height; with a large title, only the part above it (status bar and top row). Written while
+    // the header is measured, before the content is, read when drawing and by the content's padding.
     val headerState = remember { mutableStateOf(0.dp) }
     val collapse = if (largeTitle != null) rememberTitleCollapse(scroll) else null
     // The header now: the part above the large title, plus the large title as far as it is open.
@@ -277,7 +286,7 @@ fun FloatingFrame(
     val scrolled = remember { mutableFloatStateOf(0f) }
     // Taken from Material 3's ExitUntilCollapsedScrollBehavior nestedScrollConnection (onPostScroll
     // reading what the content consumed), keeping only the sum:
-    // https://android.googlesource.com/platform/frameworks/support/+/refs/heads/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/AppBar.kt
+    // https://android.googlesource.com/platform/frameworks/support/+/refs/heads/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/AppBar.kt#ExitUntilCollapsedScrollBehavior
     val scrolledConnection = remember(scrolled) {
         object : NestedScrollConnection {
             // consumed is what the content itself scrolled (a fling's frames arrive here too, as
@@ -304,55 +313,113 @@ fun FloatingFrame(
             flingBehavior = fling
         )
     } else Modifier
-    Box(
-        Modifier.fillMaxSize()
-            // Material 3's exitUntilCollapsed: the scroll first collapses the large title, and opens
-            // it again only once the content is back at its top. On the frame, not the content, so a
-            // drag on the header does it too and drives the soft top edge below.
-            .then(if (collapse != null) Modifier.nestedScroll(collapse.behavior.nestedScrollConnection) else Modifier)
-            .nestedScroll(scrolledConnection)
-    ) {
-        val frame = this
-        // The fade is outside glassSource: the backdrop records the content whole.
-        Box(
-            Modifier.fillMaxSize()
-                .then(if (softEdge && headerState.value > 0.dp) Modifier.softTopEdge(headerNow, edgeStrength) else Modifier)
-                .then(if (look != null) Modifier.glassSource(backdrop, look) else Modifier)
-        ) {
-            ProvideBounce {
-                if (collapse == null) {
-                    content(PaddingValues(top = headerState.value, bottom = bottom))
-                } else {
-                    content(remember(collapse, bottom) { HeaderPadding(headerNow, bottom) })
-                }
-            }
+    // Create the backing value for the content padding. These values will be updated during measurement, but before
+    // subcomposing the body content. Remembering and updating a single PaddingValues avoids needing to recompose when
+    // the values change (ScaffoldLayout's own words). With a large title the padding follows the title as it
+    // collapses instead (HeaderPadding, read where the content is laid out).
+    val contentPadding = remember {
+        object : PaddingValues {
+            var paddingHolder by mutableStateOf(PaddingValues(0.dp))
+
+            override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp =
+                paddingHolder.calculateLeftPadding(layoutDirection)
+
+            override fun calculateTopPadding(): Dp = paddingHolder.calculateTopPadding()
+
+            override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp =
+                paddingHolder.calculateRightPadding(layoutDirection)
+
+            override fun calculateBottomPadding(): Dp = paddingHolder.calculateBottomPadding()
         }
-        CompositionLocalProvider(LocalGlassBackdrop provides backdrop.takeIf { look != null }) {
+    }
+    val readableInset = LocalReadableInset.current
+    val glassBackdrop = backdrop.takeIf { look != null }
+
+    val topBar: @Composable () -> Unit = {
+        CompositionLocalProvider(LocalGlassBackdrop provides glassBackdrop) {
             Column(
                 Modifier
-                    .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = LocalReadableInset.current)
-                    .then(
-                        if (collapse == null) Modifier.onSizeChanged { headerState.value = with(density) { it.height.toDp() } }
-                        else Modifier
-                    )
+                    .padding(horizontal = readableInset)
                     .then(dragScroll)
             ) {
-                Column(
-                    if (collapse == null) Modifier
-                    else Modifier.onSizeChanged { headerState.value = with(density) { it.height.toDp() } }
-                ) {
+                Column {
                     // The content runs under the status bar, the panes start below it.
                     Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
                     CompositionLocalProvider(LocalTitleCollapse provides collapse?.fraction) { top() }
                 }
                 if (collapse != null && largeTitle != null) LargeTitleBlock(largeTitle, collapse)
             }
-            // What else floats over the content in glass, a message being written.
-            CompositionLocalProvider(LocalFrameScroll provides dragScroll) { frame.overlay() }
         }
     }
+    val body: @Composable () -> Unit = {
+        // The fade is outside glassSource: the backdrop records the content whole. At rest the fade erases
+        // nothing (edgeStrength is 0 until the content scrolls), so it is on from the first frame.
+        Box(
+            Modifier.fillMaxSize()
+                .then(if (softEdge) Modifier.softTopEdge(headerNow, edgeStrength) else Modifier)
+                .then(if (look != null) Modifier.glassSource(backdrop, look) else Modifier)
+        ) {
+            ProvideBounce {
+                if (collapse == null) {
+                    content(contentPadding)
+                } else {
+                    content(remember(collapse, bottom) { HeaderPadding(headerNow, bottom) })
+                }
+            }
+        }
+    }
+    // What else floats over the content in glass, a message being written; in a box of the frame's size, so
+    // its pieces align in it as they did in the frame's own Box.
+    val floating: @Composable () -> Unit = {
+        CompositionLocalProvider(LocalGlassBackdrop provides glassBackdrop, LocalFrameScroll provides dragScroll) {
+            Box(Modifier.fillMaxSize()) { overlay() }
+        }
+    }
+
+    SubcomposeLayout(
+        Modifier.fillMaxSize()
+            // Material 3's exitUntilCollapsed: the scroll first collapses the large title, and opens
+            // it again only once the content is back at its top. On the frame, not the content, so a
+            // drag on the header does it too and drives the soft top edge below.
+            .then(if (collapse != null) Modifier.nestedScroll(collapse.behavior.nestedScrollConnection) else Modifier)
+            .nestedScroll(scrolledConnection)
+    ) { constraints ->
+        val layoutWidth = constraints.maxWidth
+        val layoutHeight = constraints.maxHeight
+        val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+
+        val topBarPlaceables = subcompose(FloatingFrameContent.TopBar, topBar).map { it.measure(looseConstraints) }
+        val topBarHeight = topBarPlaceables.maxOfOrNull { it.height } ?: 0
+
+        // Update the backing state for the content padding before subcomposing the body. With a large title the
+        // header's height is the part above it: the large title's own height now is taken off.
+        val aboveTitle = if (collapse == null) topBarHeight else topBarHeight - collapse.heightPx().roundToInt()
+        headerState.value = aboveTitle.coerceAtLeast(0).toDp()
+        contentPadding.paddingHolder = PaddingValues(top = topBarHeight.toDp(), bottom = bottom)
+
+        val bodyContentPlaceables = subcompose(FloatingFrameContent.MainContent, body).map { it.measure(looseConstraints) }
+        val overlayPlaceables = subcompose(FloatingFrameContent.Overlay, floating).map { it.measure(looseConstraints) }
+
+        layout(layoutWidth, layoutHeight) {
+            // Placing to have correct keyboard focus order and setting zIndex to control drawing order: the content
+            // under the header, the overlay over both, as the frame's Box drew them.
+            topBarPlaceables.forEach { it.place(0, 0, zIndex = TopBarZIndex) }
+            bodyContentPlaceables.forEach { it.place(0, 0, zIndex = ContentZIndex) }
+            overlayPlaceables.forEach { it.place(0, 0, zIndex = OverlayZIndex) }
+        }
+    }
+}
+
+// Z-indices for the different parts of the frame, as ScaffoldLayout's.
+private const val ContentZIndex = 0f
+private const val TopBarZIndex = 1f
+private const val OverlayZIndex = 2f
+
+private enum class FloatingFrameContent {
+    TopBar,
+    MainContent,
+    Overlay,
 }
 
 /**
@@ -384,7 +451,7 @@ val LocalTitleCollapse = staticCompositionLocalOf<(() -> Float)?> { null }
  * bar before the content scrolls and opens it again only at the content's top, and settles it
  * half-way on release), [TopAppBarScrollBehavior.state]'s heightOffset runs from 0 (open) to
  * -[expandedPx] (collapsed), collapsedFraction is that over the limit. Source:
- * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/AppBar.kt
+ * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/AppBar.kt#ExitUntilCollapsedScrollBehavior
  * (ExitUntilCollapsedScrollBehavior, TopAppBarState.collapsedFraction, LargeTopAppBar).
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -483,7 +550,7 @@ private fun LargeTitleBlock(spec: LargeTitle, collapse: TitleCollapse) {
 /**
  * The padding a frame with a large title gives its content: the top follows the header as it collapses,
  * as Material 3's Scaffold gives its content the top bar's current height.
- * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Scaffold.kt
+ * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Scaffold.kt#ScaffoldLayout
  */
 private class HeaderPadding(private val top: () -> Dp, private val bottom: Dp) : PaddingValues {
     override fun calculateTopPadding(): Dp = top()
@@ -496,14 +563,14 @@ private class HeaderPadding(private val top: () -> Dp, private val bottom: Dp) :
  * What has scrolled under the first [height] of this element stays faded down to [height] and is
  * whole again 16 dp below it: a gradient drawn with BlendMode.DstIn
  * over an offscreen layer. Android's own recipe, FadedEdgeBox:
- * https://github.com/android/snippets/blob/main/compose/snippets/src/main/java/com/example/compose/snippets/graphics/GraphicsModifiersSnippets.kt
+ * https://github.com/android/snippets/blob/main/compose/snippets/src/main/java/com/example/compose/snippets/graphics/GraphicsModifiersSnippets.kt#FadedEdgeBox
  * (region android_compose_graphics_faded_edge_example), with the gradient
  * placed at [height] instead of spanning the whole element ([height] is read when drawing,
  * so a header that collapses redraws without recomposing).
  *
  * The fade grows with the scroll as ScrollView.getTopFadingEdgeStrength does: 0 at rest, the
  * scroll offset over the fade length while under it, then 1
- * (https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/widget/ScrollView.java).
+ * (https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/widget/ScrollView.java#getTopFadingEdgeStrength).
  * [strength], 0 to 1, is read when drawing; at 0 nothing is erased, so a glow a page draws from
  * its top (HeroGlow) stays whole at rest. Shared: every list that scrolls under a header or a
  * panel's top edge fades with it, never a hard clip (the user, 2026-11-01).

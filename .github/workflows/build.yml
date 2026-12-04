@@ -84,7 +84,10 @@ jobs:
 
       # Unsigned: a pull request sees no secret. A failing test stops the run.
       - name: Build and test
-        run: gradle --stacktrace assembleDebug assembleRelease testDebugUnitTest
+        # CodeQL reads the compiler at work: a task taken from Gradle's build
+        # cache is not seen and the analysis fails (GitHub's "Cached components
+        # not detected"), so this build never reads the cache.
+        run: gradle --stacktrace --no-build-cache assembleDebug assembleRelease testDebugUnitTest
 
       - name: Analyze with CodeQL
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
@@ -303,7 +306,10 @@ jobs:
       # A failing test stops the release like a failing compile.
       - name: Build and test
         if: ${{ steps.signing.outputs.ready == 'true' }}
-        run: gradle --stacktrace assembleDebug assembleRelease testDebugUnitTest
+        # CodeQL reads the compiler at work: a task taken from Gradle's build
+        # cache is not seen and the analysis fails (GitHub's "Cached components
+        # not detected"), so this build never reads the cache.
+        run: gradle --stacktrace --no-build-cache assembleDebug assembleRelease testDebugUnitTest
 
       - name: Analyze with CodeQL
         if: ${{ steps.signing.outputs.ready == 'true' }}
@@ -377,7 +383,10 @@ jobs:
         run: |
           APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner"
           "$APKSIGNER" verify --print-certs --verbose "release/Store-$VERSION.apk" | tee signature.txt
-          CERT_SHA256="$(grep -oP 'Signer #1 certificate SHA-256 digest: \K[0-9a-f]+' signature.txt)"
+          # apksigner names the signer by its scheme since build-tools 37
+          # ("V2 Signer:", "Signer #1" before); the rest of the line is the
+          # same (apksig, ApkSignerTool#printCertificate).
+          CERT_SHA256="$(grep -v '^Source Stamp' signature.txt | grep -oP 'certificate SHA-256 digest: \K[0-9a-f]{64}' | sort -u | paste -sd ' ' -)"
           if [ -z "$CERT_SHA256" ]
           then
             echo "::error::No signing certificate found in the release APK"

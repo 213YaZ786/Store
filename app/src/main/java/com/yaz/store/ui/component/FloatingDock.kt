@@ -7,7 +7,6 @@ import androidx.compose.ui.graphics.Color
 import com.yaz.store.ui.glass.glassFloating
 import com.yaz.store.ui.glass.LocalGlassBackdrop
 import com.yaz.store.ui.glass.LocalGlass
-import com.yaz.store.ui.theme.zone
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -17,8 +16,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -64,6 +65,7 @@ data class DockItem(val icon: ImageVector, val label: String, val dot: Boolean =
  * [vertical] stacks the same pill upright, for the left edge of a tablet or
  * a phone on its side. Same shape, colours and icons, so both read as one app.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun FloatingDock(
     items: List<DockItem>,
@@ -89,15 +91,22 @@ fun FloatingDock(
     // it slides from one tab to the next. Its shadow is a floating toolbar's,
     // glass or not: FloatingToolbarDefaults.ContainerExpandedElevation.
     // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/FloatingToolbar.kt#FloatingToolbarDefaults
-    // not ported: FloatingToolbarDefaults' other members (the dock keeps its own sizes, colours and motion)
+    // Glass off, the dock is Material's floating toolbar: its standard colours, shape and elevation.
+    // Its container was the zone tint, the very tone of the cards under it, so the list seemed to run
+    // through the icons; the toolbar's own surfaceContainer sets it apart as Material does.
+    // not ported: FloatingToolbarDefaults' sizes, ContentPadding, ScreenOffset, animationSpec,
+    // exitAlwaysScrollBehavior, the enter and exit transitions, the FAB colours and buttons (the dock
+    // keeps its own 64 by 48 tabs, the pager's motion and has no FAB)
     val look = LocalGlass.current
     val backdrop = LocalGlassBackdrop.current
     val glass = look != null && backdrop != null
     val dockElevation = FloatingToolbarDefaults.ContainerExpandedElevation
+    val toolbarColors = FloatingToolbarDefaults.standardFloatingToolbarColors()
     Surface(
-        shape = CircleShape,
-        // Tinted like every zone, no border: Material's own container.
-        color = if (glass) Color.Transparent else MaterialTheme.colorScheme.zone,
+        shape = if (glass) CircleShape else FloatingToolbarDefaults.ContainerShape,
+        // No border: in glass the blur is the container, else the toolbar's opaque one.
+        color = if (glass) Color.Transparent else toolbarColors.toolbarContainerColor,
+        contentColor = if (glass) LocalContentColor.current else toolbarColors.toolbarContentColor,
         shadowElevation = if (glass) 0.dp else dockElevation,
         // A drag that starts on the dock scrolls the screen's content (FloatingFrame's LocalFrameScroll,
         // after Material Components' HeaderBehavior): no dead zone at the bottom.

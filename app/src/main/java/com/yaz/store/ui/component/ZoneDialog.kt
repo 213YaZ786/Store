@@ -47,6 +47,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -577,7 +581,22 @@ fun DialogNameField(
     OutlinedTextField(
         state = state,
         lineLimits = TextFieldLineLimits.SingleLine,
-        label = { Text(label) },
+        // Material's OutlinedTextField gives its label slot the animated label style through LocalTextStyle and
+        // lets the Text wrap, so at a 200 % font a long label broke on two lines across the outline's cutout.
+        // In the slot's own Text the label keeps one line: it shrinks first, never under ReadableMinSize, and
+        // only then ends with an ellipsis. The floor also lifts the floating label to 14 sp.
+        // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/OutlinedTextField.kt#OutlinedTextField
+        // not ported: the rest of OutlinedTextField (the field itself is Material's, called as it is)
+        label = {
+            val labelStyle = LocalTextStyle.current
+            val labelSize = if (labelStyle.fontSize.isSpecified && labelStyle.fontSize > ReadableMinSize) labelStyle.fontSize else ReadableMinSize
+            Text(
+                label,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(minFontSize = ReadableMinSize, maxFontSize = labelSize, stepSize = 0.5.sp)
+            )
+        },
         textStyle = LocalTextStyle.current.copy(textAlign = TextAlign.Start),
         keyboardOptions = keyboardOptions,
         onKeyboardAction = { onDone() },
