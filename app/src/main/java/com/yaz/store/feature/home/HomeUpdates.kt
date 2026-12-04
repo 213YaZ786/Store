@@ -15,9 +15,10 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -78,17 +79,23 @@ internal fun UpdatesZone(
             val updateAll = if (total != null) stringResource(R.string.update_all_size, Formatter.formatShortFileSize(context, total))
             else stringResource(R.string.update_all)
             val cancelAll = stringResource(R.string.cancel_all)
+            // The rows' own button form: Material 3 Expressive's Medium height as a minimum and the titleMedium label (HomeCards.kt's
+            // MediumHeight and MediumLabel; ButtonDefaults.MediumContainerHeight in androidx's Button.kt).
+            val labelStyle = MaterialTheme.typography.titleMedium
             if (waiting > 0 && running) {
                 // Both side by side when they fit, else stacked full width.
                 TwoActions(
                     updateAll, cancelAll,
-                    first = { UpdateButton(onClick = onUpdateAll, label = updateAll, modifier = it) },
-                    second = { QuietButton(onClick = onCancelAll, modifier = it) { GroupLabel(cancelAll) } }
+                    style = labelStyle,
+                    first = { UpdateButton(onClick = onUpdateAll, label = updateAll, modifier = it.heightIn(min = MediumHeight), labelStyle = labelStyle) },
+                    second = { QuietButton(onClick = onCancelAll, modifier = it.heightIn(min = MediumHeight)) { MediumLabel(cancelAll, LocalGroupFontSize.current) } }
                 )
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (waiting > 0) UpdateButton(onClick = onUpdateAll, label = updateAll, modifier = Modifier.weight(1f))
-                    if (running) QuietButton(onClick = onCancelAll, modifier = Modifier.weight(1f)) { Text(cancelAll) }
+                    if (waiting > 0) {
+                        UpdateButton(onClick = onUpdateAll, label = updateAll, modifier = Modifier.weight(1f).heightIn(min = MediumHeight), labelStyle = labelStyle)
+                    }
+                    if (running) QuietButton(onClick = onCancelAll, modifier = Modifier.weight(1f).heightIn(min = MediumHeight)) { MediumLabel(cancelAll) }
                 }
             }
         }
@@ -163,10 +170,11 @@ internal fun TwoActions(
     firstLabel: String,
     secondLabel: String,
     modifier: Modifier = Modifier,
+    // The labels' style: the buttons' own, titleMedium at the Medium size.
+    style: TextStyle = MaterialTheme.typography.labelLarge,
     first: @Composable (Modifier) -> Unit,
     second: @Composable (Modifier) -> Unit
 ) {
-    val style = MaterialTheme.typography.labelLarge
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val widest = remember(firstLabel, secondLabel, style, density) {

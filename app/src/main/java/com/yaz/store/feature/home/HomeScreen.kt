@@ -363,14 +363,15 @@ private fun HomeList(
 }
 
 // The row of a queue entry with no app in the list, drawn as a row of the list on no zone (it opens nothing): its name, its step,
-// the progress and Cancel while it runs; no package name.
+// the progress and Cancel while it runs; no package name. Its content starts on the rows' own inset (RowSide, RowVertical, HomeCards.kt).
 @Composable
 private fun OrphanRow(job: InstallJob, onCancel: (String) -> Unit, modifier: Modifier) {
-    Column(modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier.fillMaxWidth().padding(horizontal = RowSide, vertical = RowVertical), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(job.entry.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        // Progress is the bar line only (the step is its TalkBack description), so the step is written here.
+        // The step in words; the bar line under it (Progress) says the figure, so the words never say it a second time.
         Text(
-            jobText(LocalContext.current, job),
+            if (job.step == JobStep.DOWNLOADING && job.bytesTotal <= 0) stringResource(R.string.job_downloading_step)
+            else jobText(LocalContext.current, job),
             style = MaterialTheme.typography.bodyMedium,
             color = if (job.step == JobStep.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
         )

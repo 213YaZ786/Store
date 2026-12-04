@@ -11,11 +11,12 @@ package com.yaz.store.feature.home
 // - Material 3's list anatomy (https://m3.material.io/components/lists/specs: leading image, headline, supporting text, trailing element)
 //   as segmented tiles (https://m3.material.io/components/lists/guidelines, "use gaps for contained lists"; ui/component/SegmentedShapes.kt);
 //   the wavy LinearWavyProgress for the download (Material 3 Expressive, https://m3.material.io/components/progress-indicators/overview);
-// - the update card while a job runs: Google Play's download row (a ring around the shrunken icon, Cancel in the Install button's place) and
-//   GrapheneOS' App Store details screen (progress and Cancel); the buttons are Material 3 Expressive's Medium size (androidx
+// - the update card while a job runs: Google Play's download row (Cancel in the Install button's place) and GrapheneOS' App Store details
+//   screen (progress and Cancel); the progress says itself once, the bar and its figure, no ring around the icon; the buttons are Material 3
+//   Expressive's Medium size (androidx
 //   compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/ButtonMediumTokens.kt: ContainerHeight 56 dp,
-//   LeadingSpace and TrailingSpace 24 dp, which is ButtonDefaults.ContentPadding's horizontal padding), their label titleMedium; the ring is Modules'
-//   CircularWavyProgress and the bar its LinearWavyProgress with the thick strokes of androidx's LinearThickWavyProgressIndicatorSample
+//   LeadingSpace and TrailingSpace 24 dp, which is ButtonDefaults.ContentPadding's horizontal padding), their label titleMedium; the bar is
+//   Modules' LinearWavyProgress with the thick strokes of androidx's LinearThickWavyProgressIndicatorSample
 //   (compose/material3/material3/samples/src/main/java/androidx/compose/material3/samples/ProgressIndicatorSamples.kt: 8 dp strokes, Round caps,
 //   Modifier.height(14.dp)).
 import androidx.compose.animation.animateContentSize
@@ -29,7 +30,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -38,17 +38,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import java.text.NumberFormat
 import android.text.format.Formatter
 import androidx.compose.ui.platform.LocalContext
@@ -64,7 +65,6 @@ import com.yaz.store.data.catalog.AppStatus
 import com.yaz.store.data.install.InstallJob
 import com.yaz.store.data.install.JobStep
 import com.yaz.store.ui.component.BoldButton
-import com.yaz.store.ui.component.CircularWavyProgress
 import com.yaz.store.ui.component.LinearWavyProgress
 import com.yaz.store.ui.component.QuietButton
 import com.yaz.store.ui.component.SegmentedGap
@@ -142,8 +142,12 @@ internal fun SectionTitle(title: Int, modifier: Modifier = Modifier) {
     )
 }
 
-// Where the text of a row starts: 14 dp of padding, the 56 dp icon and a 12 dp gap.
-private val TextStart = 82.dp
+// The inset of a row's content inside its tile, shared with the orphan row of the queue (HomeScreen.kt) so both start on one line.
+internal val RowSide = 14.dp
+internal val RowVertical = 10.dp
+
+// Where the text of a row starts: the row's side inset, the 56 dp icon and a 12 dp gap.
+private val TextStart = RowSide + 56.dp + 12.dp
 
 /**
  * One app as a tile: icon, name, its words, the update's size when given, the state button on the right; the whole tile is the tap that
@@ -183,7 +187,7 @@ internal fun AppRow(
         Modifier
             .fillMaxWidth()
             .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = RowSide, vertical = RowVertical),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         // The icon and texts, then the state button, in androidx's FlowRow with two items at most on a line: the first is weighted, so
@@ -201,21 +205,9 @@ internal fun AppRow(
             maxItemsInEachRow = 2
         ) {
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            // The icon keeps its 56 dp while a job runs, so nothing beside it moves; the ring is Modules' CircularWavyProgress
-            // (determinate while it downloads, a full ring for the other steps) drawn around it, outside the slot (requiredSize lets it
-            // overflow the 56 dp, centred, without changing the row's layout).
+            // The icon keeps its 56 dp while a job runs, so nothing beside it moves; the progress is the line under the row alone (Progress).
             Box(Modifier.size(IconSlot), contentAlignment = Alignment.Center) {
                 AppIcon(status, IconSlot)
-                if (job != null && active) {
-                    val ringStroke = rememberRoundStroke(3.dp)
-                    CircularWavyProgress(
-                        progress = { if (job.step == JobStep.DOWNLOADING) job.progress.coerceIn(0f, 1f) else 1f },
-                        modifier = Modifier.requiredSize(IconSlot + RingRoom).testTag("ring"),
-                        color = MaterialTheme.colorScheme.primary,
-                        stroke = ringStroke,
-                        trackStroke = ringStroke
-                    )
-                }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 // The name and its words wrap between words, never cut (containers with text are adaptive, 2026-10-30).
@@ -252,21 +244,12 @@ internal fun AppRow(
         if (job != null && active) Progress(job)
         val failed = job != null && job.step == JobStep.FAILED
         if (failed || below != null) {
-            Column(Modifier.padding(start = TextStart - 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.padding(start = TextStart - RowSide), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (job != null && failed) {
                     // The plain line in the error colour, no prefix; Copy details copies the technical text at once (GrapheneOS' App Store's
                     // ErrorDialog Copy, feature/home/ErrorDetails.kt), no pane opens.
                     Text(jobText(context, job), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                    QuietButton(onClick = {
-                        copyError(
-                            context,
-                            ErrorTemplate(
-                                title = { ctx -> ctx.getString(R.string.error_not_installed, job.entry.label) },
-                                message = { ctx -> job.why ?: ctx.getString(R.string.job_failed_default) },
-                                details = { job.detail }
-                            )
-                        )
-                    }) { Text(stringResource(R.string.copy_details)) }
+                    CopyDetailsButton(job)
                 }
                 below?.invoke(this)
             }
@@ -279,16 +262,37 @@ internal fun AppRow(
 // compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/ButtonMediumTokens.kt): the height is a minimum
 // on the modifier given to BoldButton, whose GlassTarget passes it to the button, so the glass, the ripple and UpdateButton's glint share
 // the same 56 dp bounds, and a label that wraps still grows the button. The 24 dp sides (LeadingSpace, TrailingSpace) are
-// ButtonDefaults.ContentPadding's own.
+// ButtonDefaults.ContentPadding's own. Update all and Cancel all (HomeUpdates.kt) and the app page's actions take the same two, as
+// FlorisBoard's SetupPager puts heightIn(min = ButtonDefaults.MediumContainerHeight) on its buttons.
+// https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Button.kt#ButtonDefaults
+// (MediumContainerHeight = ButtonMediumTokens.ContainerHeight)
 private val IconSlot = 56.dp
-private val MediumHeight = 56.dp
-// The ring's room around the icon: 4 dp each side, outside the slot.
-private val RingRoom = 8.dp
+internal val MediumHeight = 56.dp
 
-/** The label of a Medium button: titleMedium (16 sp), wrapping between words. */
+/** The label of a Medium button: titleMedium (16 sp), wrapping between words; in a group, at the group's one size ([fontSize]). */
 @Composable
-private fun MediumLabel(text: String) {
-    Text(text, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+internal fun MediumLabel(text: String, fontSize: TextUnit = TextUnit.Unspecified) {
+    Text(text, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, fontSize = fontSize)
+}
+
+// The failed row's details button, moved out of AppRow so the app page has the same one:
+// https://github.com/213YaZ786/Store/blob/main/app/src/main/java/com/yaz/store/feature/home/HomeCards.kt#L232-L250
+// (its ErrorTemplate built from the job; the button copies at once through copyError, ErrorDetails.kt, where the pushed version opened
+// GrapheneOS' ErrorDialog).
+// not ported: the rest of that file (AppRow and the others stay where they are, edited in place)
+@Composable
+internal fun CopyDetailsButton(job: InstallJob, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    QuietButton(onClick = {
+        copyError(
+            context,
+            ErrorTemplate(
+                title = { ctx -> ctx.getString(R.string.error_not_installed, job.entry.label) },
+                message = { ctx -> job.why ?: ctx.getString(R.string.job_failed_default) },
+                details = { job.detail }
+            )
+        )
+    }, modifier = modifier) { Text(stringResource(R.string.copy_details)) }
 }
 
 /** Cancel in the place of the state button while a job runs: BoldButton, not filled, at the Medium size, the kit's pill. */
@@ -346,9 +350,17 @@ internal fun StateButton(status: AppStatus, job: InstallJob?, actions: CardActio
         }
         return
     }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    // Centred as every text of the page; a failure's line has Home's Copy details under it.
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (job != null && job.step == JobStep.FAILED) {
-            Text(jobText(LocalContext.current, job), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+            Text(
+                jobText(LocalContext.current, job),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+            CopyDetailsButton(job)
         }
         ActionButton(status, actions, Modifier.fillMaxWidth(), statusAlign = TextAlign.Center)
     }
@@ -373,7 +385,10 @@ internal fun Progress(job: InstallJob, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val description = jobText(context, job)
     val thick = rememberRoundStroke(8.dp)
-    val percent = remember { NumberFormat.getPercentInstance() }
+    // The figure in the screen's first locale, the configuration's as the composition has it, so it takes the digits of the words around
+    // it (java.text.NumberFormat.getPercentInstance(Locale)); never the JVM's default.
+    val locale = LocalConfiguration.current.locales[0]
+    val percent = remember(locale) { NumberFormat.getPercentInstance(locale) }
     Row(
         modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = description },
         horizontalArrangement = Arrangement.spacedBy(12.dp),

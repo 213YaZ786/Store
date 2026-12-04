@@ -248,9 +248,8 @@ class HomeContentTest {
         val next = compose.onAllNodesWithText("Contacts").onFirst().fetchSemanticsNode().boundsInRoot.top
         jobs = listOf(InstallJob(calculator.entry, handOver = false, serial = 1, step = JobStep.DOWNLOADING, progress = 0.42f))
         compose.waitForIdle()
-        // The ring is drawn around the 56 dp icon (64 dp), outside its slot: the name beside it stays where it was.
-        val ring = compose.onNodeWithTag("ring", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        assertEquals(64f * density, ring.width, 1f)
+        // No ring around the icon: the progress says itself on its line alone; the name beside the icon stays where it was.
+        compose.onNodeWithTag("ring", useUnmergedTree = true).assertDoesNotExist()
         val nameAfter = compose.onAllNodesWithText("Calculator").onFirst().fetchSemanticsNode().boundsInRoot
         assertEquals(name.top, nameAfter.top, 0.5f)
         assertEquals(name.left, nameAfter.left, 0.5f)
@@ -290,6 +289,46 @@ class HomeContentTest {
         compose.onNodeWithText("Checking").assertIsDisplayed()
         compose.onNodeWithText("Cancel").performScrollTo().performClick()
         assertEquals("com.yaz.calculator", cancelled)
+    }
+
+    // The orphan row's words say the step, the bar line under them the figure, once; read with the finders and assertCountEquals of
+    // Compose's testing guide (https://developer.android.com/develop/ui/compose/testing/apis).
+    @Test
+    fun `an orphan download says the step in words and the figure once, on its bar line`() {
+        val job = InstallJob(calculator.entry, handOver = false, serial = 1, step = JobStep.DOWNLOADING, progress = 0.6f)
+        compose.setContent { HomeContent(HomeState(loaded = true, jobs = listOf(job)), onRetry = {}) }
+        compose.onNodeWithText("Downloading").assertIsDisplayed()
+        compose.onNodeWithText("Downloading 60%").assertDoesNotExist()
+        compose.onAllNodesWithText("60%", substring = true, useUnmergedTree = true).assertCountEquals(1)
+    }
+
+    // The figure in the composition's first locale (LocalConfiguration, as the screen has it), not the JVM's default: under an Arabic
+    // configuration it is NumberFormat.getPercentInstance(Locale)'s Arabic figure while the JVM stays in English. The configuration is
+    // provided as Compose's own CompositionLocal guide shows
+    // (https://developer.android.com/develop/ui/compose/compositionlocal, CompositionLocalProvider ... provides).
+    @Test
+    fun `the progress figure takes the screen's locale, not the JVM's`() {
+        val job = InstallJob(calculator.entry, handOver = false, serial = 1, step = JobStep.DOWNLOADING, progress = 0.6f)
+        val arabic = java.util.Locale.forLanguageTag("ar-EG")
+        compose.setContent {
+            val configuration = android.content.res.Configuration(androidx.compose.ui.platform.LocalConfiguration.current).apply { setLocale(arabic) }
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalConfiguration provides configuration) { Progress(job) }
+        }
+        val expected = java.text.NumberFormat.getPercentInstance(arabic).format(0.6)
+        assertTrue(expected != java.text.NumberFormat.getPercentInstance(java.util.Locale.getDefault()).format(0.6))
+        compose.onNodeWithText(expected, useUnmergedTree = true).assertExists()
+    }
+
+    // "installed → offered" in a right-to-left locale: the installed version first in the logical order, each one wrapped by
+    // BidiFormatter.unicodeWrap (an LRE before it in a right-to-left context), the arrow pointing the reading order.
+    // https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/text/BidiFormatter.java#unicodeWrap
+    @Test
+    fun `the version change keeps installed then offered in a right-to-left locale`() {
+        val rtl = com.yaz.store.feature.app.versionChange("0.3.5", "0.3.6", java.util.Locale.forLanguageTag("ar"))
+        assertTrue(rtl.indexOf("0.3.5") in 0 until rtl.indexOf("0.3.6"))
+        assertTrue(rtl.contains('‪') && rtl.contains('←'))
+        val ltr = com.yaz.store.feature.app.versionChange("0.3.5", "0.3.6", java.util.Locale.US)
+        assertEquals("0.3.5 → 0.3.6", ltr.filter { it.code !in 0x200E..0x200F && it.code !in 0x202A..0x202E })
     }
 
     @Test

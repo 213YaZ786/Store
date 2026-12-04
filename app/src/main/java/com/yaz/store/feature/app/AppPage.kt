@@ -19,6 +19,7 @@ package com.yaz.store.feature.app
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.text.BidiFormatter
 import android.text.format.DateFormat
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -38,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -53,6 +56,9 @@ import com.yaz.store.data.net.ReleaseNet
 import com.yaz.store.feature.home.AppIcon
 import com.yaz.store.feature.home.CardActions
 import com.yaz.store.feature.home.HomeModel
+import com.yaz.store.feature.home.MediumHeight
+import com.yaz.store.feature.home.MediumLabel
+import com.yaz.store.feature.home.Progress
 import com.yaz.store.feature.home.StateButton
 import androidx.compose.ui.text.style.TextAlign
 import com.yaz.store.feature.home.detailsKey
@@ -65,6 +71,7 @@ import com.yaz.store.ui.component.PageGutter
 import com.yaz.store.ui.component.entrancePop
 import com.yaz.store.ui.component.navigationBarBottom
 import java.util.Date
+import java.util.Locale
 
 /** Stateless, so a test draws it with fixed data. */
 @Composable
@@ -125,12 +132,15 @@ fun AppPageContent(
                         status.state == AppState.UP_TO_DATE -> Status.UP_TO_DATE
                         else -> Status.OUT_OF_DATE
                     }
-                    // Primary: StateButton (Install, Update, Hand over, the reason, Enable for a disabled app, Cancel with the progress); an app that
-                    // is up to date has Open instead, among the secondary buttons.
-                    if (packageStatus != Status.UP_TO_DATE) StateButton(status, job, actions, Modifier.fillMaxWidth())
-                    // Secondary: ONE flow, Open, App info, Uninstall and Source code in the kit's BalancedFlow, measured and balanced, every
-                    // one the kit's pill (Frontr 59: a detail page's actions in one flow, one shape).
-                    val secondary = (if (busy) emptyList() else setupButtons(
+                    // Primary: StateButton (Install, Update, Hand over, the reason, Enable for a disabled app); while the queue works on the
+                    // app, its progress line alone, Cancel going to the secondary group; an app that is up to date has Open instead, among the
+                    // secondary buttons.
+                    if (busy) Progress(job)
+                    else if (packageStatus != Status.UP_TO_DATE) StateButton(status, job, actions, Modifier.fillMaxWidth())
+                    // Secondary: ONE flow, Open, App info, Uninstall, Source code and Cancel in the kit's BalancedFlow, measured and balanced,
+                    // every one the kit's pill at the Medium size, one label size for the whole group (rememberGroupLabelSize) and one height
+                    // (Frontr 59: a detail page's actions in one flow, one shape).
+                    val secondary = (if (busy) listOf(R.string.cancel to { actions.onCancel(entry.packageName) }) else setupButtons(
                         packageStatus, OwnUpdate.isOwn(entry.packageName),
                         open = { actions.onOpen(status) },
                         appInfo = { actions.onInfo(status) },
@@ -139,15 +149,15 @@ fun AppPageContent(
                     val labels = secondary.map { stringResource(it.first) }
                     BalancedFlow(
                         labels = labels,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         floor = 96.dp,
                         gap = 8.dp,
                         side = 24.dp,
                         maxPerRow = 4,
                         fill = true
                     ) { index, tileModifier ->
-                        BoldButton(onClick = secondary[index].second, modifier = tileModifier) {
-                            Text(labels[index], textAlign = TextAlign.Center, fontSize = LocalGroupLabelSize.current)
+                        BoldButton(onClick = secondary[index].second, modifier = tileModifier.heightIn(min = MediumHeight)) {
+                            MediumLabel(labels[index], LocalGroupLabelSize.current)
                         }
                     }
                 }
@@ -157,9 +167,10 @@ fun AppPageContent(
                 // breaks a line on a weighted item's min intrinsic width (its longest word), so at 200 % they wrap instead of squeezing.
                 // https://github.com/androidx/androidx/blob/androidx-main/compose/foundation/foundation-layout/src/commonMain/kotlin/androidx/compose/foundation/layout/FlowLayout.kt#FlowRow
                 // The offered version, or "installed → offered" when an update waits (GrapheneOS AppStore's details_screen.xml shows the
-                // available and the installed versions).
+                // available and the installed versions), each version wrapped for the screen's first locale (versionChange below).
+                val locale = LocalConfiguration.current.locales[0]
                 val version = status.installed?.versionName.takeIf { status.state == AppState.UPDATE }
-                    ?.let { "$it → ${entry.versionName}" } ?: entry.versionName
+                    ?.let { versionChange(it, entry.versionName, locale) } ?: entry.versionName
                 val facts = listOfNotNull(
                     R.string.page_version to version,
                     HomeModel.sizeOf(status, details?.let { mapOf(entry.detailsKey to it) }.orEmpty())?.let { R.string.page_size to Formatter.formatShortFileSize(context, it) },
@@ -169,6 +180,9 @@ fun AppPageContent(
                     modifier = Modifier.fillMaxWidth().entrancePop(seen, "page-facts", 2),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
+                    // The facts of a line sit on their bottoms, so their labels share one line whatever their values' heights
+                    // (FlowRow's itemVerticalAlignment, "the cross axis/vertical alignment of an item").
+                    itemVerticalAlignment = Alignment.Bottom,
                     maxItemsInEachRow = 3
                 ) {
                     facts.forEach { (label, value) -> Fact(label, value, Modifier.weight(1f)) }
@@ -232,6 +246,18 @@ private fun Fact(label: Int, value: String, modifier: Modifier = Modifier) {
         Text(value, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
         Text(stringResource(label), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
+}
+
+// https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/text/BidiFormatter.java#unicodeWrap
+// "installed → offered": each version wrapped by the platform's BidiFormatter for the locale (getInstance(Locale), unicodeWrap(String):
+// the default heuristic, isolate true), so in a right-to-left context each stays one left-to-right run and the installed one comes first
+// in the reading order; the arrow between them points the way of that reading order (U+2190 when the context is right-to-left,
+// isRtlContext), as the glyph is not mirrored by the bidi algorithm.
+// not ported: BidiFormatter's other methods (the platform's own class is called, not copied)
+internal fun versionChange(installed: String, offered: String, locale: Locale): String {
+    val formatter = BidiFormatter.getInstance(locale)
+    val arrow = if (formatter.isRtlContext) "←" else "→"
+    return formatter.unicodeWrap(installed) + " " + arrow + " " + formatter.unicodeWrap(offered)
 }
 
 // A plain centred line under the facts.
