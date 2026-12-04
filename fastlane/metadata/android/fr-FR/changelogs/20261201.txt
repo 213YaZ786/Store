@@ -1,0 +1,8 @@
+Nouveau
+La page d'une app affiche sa description complète.
+Une mise à jour qui demande une nouvelle permission dit laquelle.
+Le retour suit votre pouce (retour prédictif).
+Les fichiers sont vérifiés en SHA-512 quand la release le fournit.
+
+Corrections
+Les boutons d'un même groupe ont la même hauteur en grand texte.

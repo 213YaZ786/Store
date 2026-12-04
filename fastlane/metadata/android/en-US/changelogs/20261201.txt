@@ -1,0 +1,8 @@
+New
+An app's page shows its full description.
+An update that asks for a new permission says which one.
+Back follows your thumb (predictive back).
+Files are checked with SHA-512 when a release provides it.
+
+Fixes
+Every button of a group has the same height at large text sizes.
