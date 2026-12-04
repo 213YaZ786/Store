@@ -1,4 +1,4 @@
-# The setup guide at the first start (cleared data), seeded by run-home.sh: its three steps, skipped, then Home.
+# The setup guide at the first start (cleared data), seeded by run-home.sh: its three tiles, then Start opens Home with its dock.
 # Commands from https://docs.maestro.dev/reference/commands-available.
 appId: com.yaz.store.debug
 ---
@@ -7,6 +7,7 @@ appId: com.yaz.store.debug
 - assertVisible: "Installs and updates our apps"
 - assertVisible: "Install apps"
 - assertVisible: "Notifications"
+- assertVisible: "Update in the background"
 - tapOn: "Start"
 - assertNotVisible: "Installs and updates our apps"
 - assertVisible: "Settings"

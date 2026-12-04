@@ -1,5 +1,6 @@
 # Home with an update (Calculator offered 0.3.7, installed 0.3.6) and an app to install (Dialer), seeded by run-home.sh; then the app page
-# and Settings. Texts and accessibility labels only. Commands from https://docs.maestro.dev/reference/commands-available.
+# and Settings. Texts and accessibility labels only; no back arrow anywhere, back is the system's.
+# Commands from https://docs.maestro.dev/reference/commands-available.
 appId: com.yaz.store.debug
 ---
 - launchApp:
@@ -18,11 +19,18 @@ appId: com.yaz.store.debug
     element: "Source code"
 - back
 - assertVisible: "Updates"
-# Settings, from the dock.
+# Settings, from the dock: its three sections, each opened by its tile.
 - tapOn: "Settings"
+- tapOn: "Updates"
 - assertVisible: "Update in the background"
+- assertVisible: "Download on"
+- tapOn: "Appearance"
 - assertVisible: "Theme"
+- assertVisible: "Glass effects"
+- tapOn: "About"
+- assertVisible: "Guide"
 - scrollUntilVisible:
     element: "Thanks"
-- tapOn: "Apps"
+# Back on Settings brings Apps back.
+- back
 - assertVisible: "Update all.*"

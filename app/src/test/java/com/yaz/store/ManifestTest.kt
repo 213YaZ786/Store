@@ -37,6 +37,14 @@ class ManifestTest {
         assertEquals("sync", application.attr("memtagMode"))
     }
 
+    // Point 21: predictive back on, the opt-in of https://developer.android.com/guide/navigation/custom-back/predictive-back-gesture#opt-predictive
+    // (android:enableOnBackInvokedCallback="true" on the application), read in the merged manifest as the test above reads its flags.
+    @Test
+    fun `the application opts in to predictive back`() {
+        val application = merged().getElementsByTagName("application").item(0) as Element
+        assertEquals("true", application.attr("enableOnBackInvokedCallback"))
+    }
+
     @Test
     fun `only MainActivity and the door are exported, any other exported component needs a permission`() {
         val application = merged().getElementsByTagName("application").item(0) as Element
