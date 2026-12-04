@@ -324,7 +324,10 @@ fun SettingsTileGrid(tiles: List<SettingsTile>) {
             // GridCells.Adaptive's count (androidx LazyGridDsl.kt#Adaptive): (available + spacing) / (minSize + spacing).
             val fit = ((maxWidth + 12.dp) / (cellMin + 12.dp)).toInt()
             // Two columns whenever the widest word fits in half the width, as before; fewer only when it does not.
-            val columns = (if (fit < 2 && (maxWidth - 12.dp) / 2 >= wordNeed) 2 else fit).coerceIn(1, 4)
+            val most = (if (fit < 2 && (maxWidth - 12.dp) / 2 >= wordNeed) 2 else fit).coerceIn(1, 4)
+            // The rows balanced as BalancedFlow.kt's perRowFor (lines the fit needs, tiles shared evenly); one line keeps its cell.
+            val lines = ((cells.size + most - 1) / most).coerceAtLeast(1)
+            val columns = if (lines > 1) ((cells.size + lines - 1) / lines).coerceIn(1, most) else most
             // The cell is a column's share of the width, whatever the row holds.
             val cell = (maxWidth - 12.dp * (columns - 1)) / columns
             // One size for the names of the whole section, from the cell's text width (the tile's padding is 12 dp

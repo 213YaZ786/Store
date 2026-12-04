@@ -129,7 +129,10 @@ fun SetupTileGrid(tiles: List<SetupTile>) {
         // GridCells.Adaptive's count (androidx LazyGridDsl.kt#Adaptive): (available + spacing) / (minSize + spacing).
         val fit = ((maxWidth + 12.dp) / (cellMin + 12.dp)).toInt()
         // Two columns whenever the widest word fits in half the width; fewer only when it does not.
-        val columns = (if (fit < 2 && (maxWidth - 12.dp) / 2 >= wordNeed) 2 else fit).coerceIn(1, 4)
+        val most = (if (fit < 2 && (maxWidth - 12.dp) / 2 >= wordNeed) 2 else fit).coerceIn(1, 4)
+        // The rows balanced as BalancedFlow.kt's perRowFor (lines the fit needs, tiles shared evenly); one line keeps its cell.
+        val lines = ((tiles.size + most - 1) / most).coerceAtLeast(1)
+        val columns = if (lines > 1) ((tiles.size + lines - 1) / lines).coerceIn(1, most) else most
         val cell = (maxWidth - 12.dp * (columns - 1)) / columns
         val nameSize = rememberGroupLabelSize(tiles.map { it.name }, style, cell - 24.dp)
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
