@@ -1,0 +1,12 @@
+New
+Updates can install in the background, only while an app is not in use.
+An app's page shows what is new.
+A notice after an update installed out of sight.
+An archived app comes back from Android's own button.
+Says when Advanced Protection blocks installs.
+Material 3 Expressive look, without glass borders.
+
+Fixes
+One plain message when something fails, with Try again.
+An app with an update is listed once.
+Nothing jumps in the list while an app installs.

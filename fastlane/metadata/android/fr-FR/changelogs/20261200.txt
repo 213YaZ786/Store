@@ -1,0 +1,12 @@
+Nouveau
+Mises à jour en arrière-plan, seulement quand l'app n'est pas utilisée.
+La page d'une app montre les nouveautés.
+Une notification après une mise à jour faite sans vous.
+Une app archivée revient depuis le bouton d'Android.
+Indique quand la protection avancée bloque les installations.
+Apparence Material 3 Expressive.
+
+Corrections
+Un seul message clair en cas d'échec, avec Réessayer.
+Une app à mettre à jour n'apparaît qu'une fois.
+Rien ne saute dans la liste pendant une installation.

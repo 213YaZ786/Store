@@ -20,8 +20,8 @@ android {
         applicationId = "com.yaz.store"
         minSdk = 31
         targetSdk = 37
-        versionCode = 17
-        versionName = "0.1.16"
+        versionCode = 20261200
+        versionName = "2026.12.0"
     }
 
     signingConfigs {
