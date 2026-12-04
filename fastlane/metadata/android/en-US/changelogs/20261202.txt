@@ -1,0 +1,3 @@
+Fixes
+On an app's page, the progress is centred.
+Back works as before: the back preview is off.

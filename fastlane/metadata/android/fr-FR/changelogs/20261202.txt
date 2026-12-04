@@ -1,0 +1,3 @@
+Corrections
+Sur la page d'une app, la progression est centrée.
+Le retour fonctionne comme avant : l'aperçu du retour est coupé.
