@@ -321,7 +321,8 @@ fun SettingsTileGrid(tiles: List<SettingsTile>) {
             // The tile's own padding is 12 dp each side.
             val wordNeed = with(density) { wordPx.toDp() } + 24.dp
             val cellMin = maxOf(160.dp, wordNeed)
-            val fit = (maxWidth / cellMin).toInt()
+            // GridCells.Adaptive's count (androidx LazyGridDsl.kt#Adaptive): (available + spacing) / (minSize + spacing).
+            val fit = ((maxWidth + 12.dp) / (cellMin + 12.dp)).toInt()
             // Two columns whenever the widest word fits in half the width, as before; fewer only when it does not.
             val columns = (if (fit < 2 && (maxWidth - 12.dp) / 2 >= wordNeed) 2 else fit).coerceIn(1, 4)
             // The cell is a column's share of the width, whatever the row holds.

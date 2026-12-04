@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -391,6 +392,18 @@ internal fun Progress(job: InstallJob, modifier: Modifier = Modifier) {
                     maxLines = 1,
                     softWrap = false,
                     modifier = Modifier.wrapContentWidth(unbounded = true)
+                )
+            } else {
+                // The empty slot keeps one line of the figure's style, as BasicText's minLines = 1 measures it
+                // (androidx BasicText.kt#BasicText: "minimum number of visible lines"), so the row is as high in every active step;
+                // nothing for TalkBack.
+                Text(
+                    "",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    minLines = 1,
+                    maxLines = 1,
+                    modifier = Modifier.clearAndSetSemantics {}
                 )
             }
         }

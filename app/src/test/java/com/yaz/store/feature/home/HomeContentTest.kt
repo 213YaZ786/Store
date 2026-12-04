@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.platform.testTag
 import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -257,6 +258,27 @@ class HomeContentTest {
         val line = compose.onAllNodesWithContentDescription("Downloading 42%").onFirst().fetchSemanticsNode().boundsInRoot.height
         val nextAfter = compose.onAllNodesWithText("Contacts").onFirst().fetchSemanticsNode().boundsInRoot.top
         assertTrue(nextAfter - next <= line + 6f * density + 1f)
+    }
+
+    // The line's bounds read with the semantics finders of Compose's testing guide
+    // (https://developer.android.com/develop/ui/compose/testing), the empty slot's height from BasicText's minLines
+    // (https://github.com/androidx/androidx/blob/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/text/BasicText.kt#BasicText).
+    @Test
+    fun `the progress line is as high while it downloads, checks and installs`() {
+        var job by mutableStateOf(InstallJob(calculator.entry, handOver = false, serial = 1, step = JobStep.DOWNLOADING, progress = 0.42f))
+        compose.setContent { Progress(job, androidx.compose.ui.Modifier.testTag("line")) }
+        // The line's height once the job is at [step] (the source above: boundsInRoot of the tagged node).
+        fun height(step: JobStep): Float {
+            job = job.copy(step = step)
+            compose.waitForIdle()
+            return compose.onNodeWithTag("line").fetchSemanticsNode().boundsInRoot.height
+        }
+        val downloading = height(JobStep.DOWNLOADING)
+        val checking = height(JobStep.CHECKING)
+        val installing = height(JobStep.INSTALLING)
+        println("progress line heights px: downloading=$downloading checking=$checking installing=$installing")
+        assertEquals(downloading, checking, 0.5f)
+        assertEquals(downloading, installing, 0.5f)
     }
 
     @Test
