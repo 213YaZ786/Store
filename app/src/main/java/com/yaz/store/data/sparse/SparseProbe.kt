@@ -24,7 +24,9 @@ class SparseProbe(private val ranges: (String) -> RangeSource, private val apk: 
         val versionCode: Long,
         val versionName: String,
         val label: String? = null,
-        val minSdk: Int
+        val minSdk: Int,
+        // Null in a file kept before the permissions were read: not known, so no "New permission" line for that tag.
+        val permissions: List<String>? = null
     )
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -35,7 +37,7 @@ class SparseProbe(private val ranges: (String) -> RangeSource, private val apk: 
         val info = apk.read(ranges(ReleaseNet.downloadUrl(repo, tag, apkName))) ?: return null
         runCatching {
             dir.mkdirs()
-            file.writeTextAtomically(json.encodeToString(Stored(info.packageName, info.versionCode, info.versionName, info.label, info.minSdk)))
+            file.writeTextAtomically(json.encodeToString(Stored(info.packageName, info.versionCode, info.versionName, info.label, info.minSdk, info.permissions)))
         }
         return info
     }
@@ -53,15 +55,19 @@ class SparseProbe(private val ranges: (String) -> RangeSource, private val apk: 
             return null
         }
         if (!CatalogRules.validPackage(stored.packageName) || stored.versionCode <= 0 || stored.minSdk !in 1..1000) return null
+        // The permissions through SparseWire's rule: too many is a file that does not pass, an odd name is left out.
+        if ((stored.permissions?.size ?: 0) > SparseWire.MAX_PERMISSIONS) return null
         return SparseInfo(
             stored.packageName, stored.versionCode,
             ApkInfoCodec.clean(stored.versionName, CatalogRules.MAX_VERSION_NAME),
             stored.label?.let { ApkInfoCodec.clean(it, CatalogRules.MAX_LABEL) }?.ifEmpty { null },
-            stored.minSdk
+            stored.minSdk,
+            stored.permissions?.filter { SparseWire.PERMISSION.matches(it) }?.distinct()
         )
     }
 
     private companion object {
-        const val MAX_STORED = 4096L
+        // 1000 permission names of 255 characters at most, as the inspector's answer (SparseWire.MAX_WIRE).
+        const val MAX_STORED = SparseWire.MAX_WIRE.toLong()
     }
 }

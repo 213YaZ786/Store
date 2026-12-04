@@ -164,7 +164,7 @@ class StoreScreenshotTest {
     // The screens also drawn at the edges (ui-rules 10 and 18).
     private val edges = setOf(
         "home_updates", "home_failed", "settings", "setup_start", "setup_blocked", "page_update",
-        "home_current", "page_current", "settings_on", "home_two_actions"
+        "home_current", "page_current", "settings_on", "home_two_actions", "page_description", "page_update_permission"
     )
 
     // The screen at 200 % text and on a 360 dp phone, by day: the font scale set before the content and put back after, as
@@ -513,6 +513,47 @@ class StoreScreenshotTest {
         "The keypad answers faster", "Fixes the cursor jumping after an edit", "Fixes rounding of 0.1 + 0.2",
         "Fixes the converter on right to left phones"
     ).joinToString("\n")
+
+    // A repo's full description as our fastlane files carry one: a few paragraphs, far more than three lines.
+    private val longDescription = listOf(
+        "Calculator computes, converts and keeps sheets, offline, with nothing sent anywhere.",
+        "",
+        "Type a sum as you would write it: fractions stay fractions, large numbers are grouped by thousands and percent works as on a desk calculator.",
+        "",
+        "The converter covers lengths, weights, cooking, time zones and currencies read offline. Sheets sort by a column, export to CSV and draw a graph for each function.",
+        "",
+        "Statistics, matrices up to 6 by 6, roots of a polynomial and binary, octal and hexadecimal are one tap away."
+    ).joinToString("\n")
+
+    private val shortNotes = "Calendar of the week on the home screen\nThe converter keeps the last unit"
+
+    // https://github.com/takahirom/roborazzi/blob/main/roborazzi-compose/src/main/java/com/github/takahirom/roborazzi/RoborazziCompose.kt#captureRoboImage
+    // The full description folded to three lines with More, under What's new (phone, tablet, night, 200 %, 360 dp, Arabic).
+    @Test
+    fun pageDescriptionFolded() = capture("page_description") {
+        AppPageContent(Fixtures.calculator, null, Fixtures.release, actions, whatsNew = shortNotes, description = longDescription)
+    }
+
+    // https://github.com/takahirom/roborazzi/blob/main/roborazzi-compose/src/main/java/com/github/takahirom/roborazzi/RoborazziCompose.kt#captureRoboImage
+    // More tapped: the whole text and Less.
+    @Test
+    fun pageDescriptionOpen() = capture("page_description_open", rtl = false, open = { tap("More") }) {
+        AppPageContent(Fixtures.calculator, null, Fixtures.release, actions, whatsNew = shortNotes, description = longDescription)
+    }
+
+    // https://github.com/takahirom/roborazzi/blob/main/roborazzi-compose/src/main/java/com/github/takahirom/roborazzi/RoborazziCompose.kt#captureRoboImage
+    // A description three lines hold: no More.
+    @Test
+    fun pageDescriptionShort() = capture("page_description_short", rtl = false) {
+        AppPageContent(Fixtures.calculator, null, Fixtures.release, actions, whatsNew = shortNotes, description = "Calculator computes, converts and keeps sheets, offline.")
+    }
+
+    // https://github.com/takahirom/roborazzi/blob/main/roborazzi-compose/src/main/java/com/github/takahirom/roborazzi/RoborazziCompose.kt#captureRoboImage
+    // An update that asks two permissions the installed app does not hold: one line under Update, Android's own labels.
+    @Test
+    fun pageUpdatePermission() = capture("page_update_permission", rtl = false) {
+        AppPageContent(Fixtures.calculator, null, Fixtures.release, actions, whatsNew = shortNotes, newPermissions = listOf("take pictures and videos", "record audio"))
+    }
 
     @Test
     fun pageScrolled() = scrolled("page") {

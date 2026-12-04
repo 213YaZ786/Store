@@ -52,6 +52,8 @@
     <string name="page_released">Released</string>
     <string name="page_source">Source code</string>
     <string name="page_whats_new">What\'s new</string>
+    <string name="page_more">More</string>
+    <string name="page_less">Less</string>
     <string name="installer_store">Store keeps it up to date</string>
     <string name="installer_hand_over">Updated by another installer</string>
     <string name="installer_foreign">Signed by someone else</string>
@@ -132,6 +134,10 @@
     <plurals name="notice_checking_many">
         <item quantity="one">Checking %1$d app</item>
         <item quantity="other">Checking %1$d apps</item>
+    </plurals>
+    <plurals name="page_new_permissions">
+        <item quantity="one">New permission: %1$s</item>
+        <item quantity="other">New permissions: %1$s</item>
     </plurals>
     <plurals name="notice_updates">
         <item quantity="one">%1$d update</item>

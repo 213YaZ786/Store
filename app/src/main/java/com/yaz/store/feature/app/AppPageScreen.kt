@@ -56,6 +56,22 @@ fun AppPageScreen(model: HomeViewModel, packageName: String, onBack: () -> Unit)
         val entry = status?.entry ?: return@produceState
         value = withContext(Dispatchers.IO) { runCatching { notes.description(entry.repo, entry.tag, entry.versionCode, phoneLocaleTags()) }.getOrNull() }
     }
+    // The repo's full description at the release's tag, read the same way (FullDescriptions): one more file, only when the page is open.
+    val full = remember(net) { FullDescriptions(RepoFiles(FullDescriptions.folder(context.cacheDir), net::getIfChanged)) }
+    val description by produceState<String?>(null, status?.entry?.repo, status?.entry?.tag) {
+        val entry = status?.entry ?: return@produceState
+        value = withContext(Dispatchers.IO) { runCatching { full.description(entry.repo, entry.tag, phoneLocaleTags()) }.getOrNull() }
+    }
+    // What the waiting update asks in more than the installed app, named by Android's labels (newPermissions, permissionLabel), read
+    // off the main thread; nothing on the network.
+    val permissions by produceState(emptyList<String>(), status?.entry?.tag, status?.entry?.permissions, status?.installed?.versionCode) {
+        val entry = status?.entry ?: return@produceState
+        value = withContext(Dispatchers.IO) {
+            val pm = context.packageManager
+            newPermissions(context, entry.packageName, entry.permissions).orEmpty()
+                .map { name -> permissionLabel(name) { pm.getPermissionInfo(it, 0).loadLabel(pm) } }
+        }
+    }
     // While the status is not read yet: the mark, centred, as Home's first load.
     if (status == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingMark(size = 56.dp) }
@@ -78,6 +94,8 @@ fun AppPageScreen(model: HomeViewModel, packageName: String, onBack: () -> Unit)
             details = state.details[status.entry.detailsKey],
             actions = actions,
             whatsNew = whatsNew,
+            description = description,
+            newPermissions = permissions,
             onUninstall = { uninstall(context, it) },
             onSource = { openSource(context, it) },
             seen = model.popped

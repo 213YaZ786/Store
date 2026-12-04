@@ -90,7 +90,9 @@ data class StoreEntry(
     /** The release has no app.json: package, version and label were read from the APK by ranges (data/sparse). */
     val sparse: Boolean = false,
     /** The strongest sums file the release has, as the list read it (SHA-256 for a release read from app.json). */
-    val sums: SumsDigest = SumsDigest.SHA256
+    val sums: SumsDigest = SumsDigest.SHA256,
+    /** The permissions the release's manifest asks, read by ranges (data/sparse); null when not known (app.json, an unread APK). */
+    val permissions: List<String>? = null
 ) {
     val apkUrl: String? get() = apkName?.let { ReleaseNet.downloadUrl(repo, tag, it) }
     val sumsUrl: String get() = ReleaseNet.downloadUrl(repo, tag, sums.file)
@@ -589,7 +591,7 @@ class Catalog(
             StoreEntry(
                 repo = repo, tag = tag, packageName = info.packageName, label = info.label ?: repo, description = words,
                 versionCode = info.versionCode, versionName = info.versionName.ifEmpty { tag.removePrefix("v") }, minSdk = info.minSdk,
-                apkName = chosen, iconUrl = icon, sparse = true, sums = digest
+                apkName = chosen, iconUrl = icon, sparse = true, sums = digest, permissions = info.permissions
             )
         } else {
             StoreEntry(

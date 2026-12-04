@@ -77,4 +77,47 @@ class ReleaseNotesTest {
         val offline = Tree(mapOf(at("en-US") to NetError(NetError.Kind.OFFLINE, message = "offline")))
         assertNull(runCatching { notes(offline, "c").description("Calculator", "v0.3.6", 306, listOf("en-US")) }.getOrNull())
     }
+
+    // https://github.com/junit-team/junit4/wiki/Assertions, in the protocol of the tests above (at and notes for the full description):
+    // fastlane's full_description.txt at the release's tag, read the same way (FullDescriptions).
+    private fun fullAt(locale: String, tag: String = "v0.3.6") = ReleaseNet.fullDescriptionUrl("Calculator", tag, locale)
+
+    // https://github.com/junit-team/junit4/wiki/Assertions, as notes above.
+    private fun full(tree: Tree, name: String = "f") = FullDescriptions(RepoFiles(folder.newFolder(name), tree::fetch))
+
+    // https://github.com/junit-team/junit4/wiki/Assertions
+    @Test
+    fun `the full description's address is at the release's tag, and Store's network lets only that one through`() {
+        assertEquals(
+            "https://raw.githubusercontent.com/213YaZ786/Calculator/v0.3.6/fastlane/metadata/android/fr-FR/full_description.txt",
+            fullAt("fr-FR")
+        )
+        assertTrue(ReleaseNet.startAllowed(fullAt("en-US")))
+        assertFalse(ReleaseNet.startAllowed(fullAt("en-US") + "?x=1"))
+        assertFalse(ReleaseNet.startAllowed("https://raw.githubusercontent.com/213YaZ786/Calculator/v0.3.6/fastlane/metadata/android/en-US/title.txt"))
+        assertFalse(ReleaseNet.startAllowed("https://raw.githubusercontent.com/someone/Calculator/v0.3.6/fastlane/metadata/android/en-US/full_description.txt"))
+        assertFalse(ReleaseNet.startAllowed("https://raw.githubusercontent.com/213YaZ786/Calculator/v0.3.6/fastlane/metadata/android/../full_description.txt"))
+        assertThrows(IllegalArgumentException::class.java) { fullAt("en-US", tag = "../main") }
+        assertThrows(IllegalArgumentException::class.java) { fullAt("english") }
+    }
+
+    // https://github.com/junit-team/junit4/wiki/Assertions
+    @Test
+    fun `the full description keeps its paragraphs, the phone's language first, asked once per tag`() {
+        val tree = Tree(mapOf(fullAt("en-US") to "Calculator computes.\n\n\n\nIt converts units.\n‮Sheets\n"))
+        val pages = full(tree)
+        assertEquals("Calculator computes.\n\nIt converts units.\nSheets", pages.description("Calculator", "v0.3.6", listOf("fr-FR")))
+        assertEquals(listOf(fullAt("fr-FR"), fullAt("en-US")), tree.asked)
+        pages.description("Calculator", "v0.3.6", listOf("fr-FR"))
+        assertEquals(2, tree.asked.size)
+    }
+
+    // https://github.com/junit-team/junit4/wiki/Assertions
+    @Test
+    fun `the full description is 4000 characters at most, and nothing when absent or blank`() {
+        val long = Tree(mapOf(fullAt("en-US") to "a".repeat(9000)))
+        assertEquals(FullDescriptions.MAX_CHARS, full(long).description("Calculator", "v0.3.6", listOf("en-US"))!!.length)
+        assertNull(full(Tree(), "g").description("Calculator", "v0.3.6", listOf("en-US")))
+        assertNull(full(Tree(mapOf(fullAt("en-US") to "\n \n")), "h").description("Calculator", "v0.3.6", listOf("en-US")))
+    }
 }

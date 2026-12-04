@@ -476,6 +476,14 @@ class ReleaseNet(cacheDir: File) : ReleaseSource {
             require(validRepo(repo) && validTag(tag) && validLocale(locale) && versionCode > 0) { "bad locale" }
             return "https://$RAW_HOST/$OWNER/$repo/$tag/$DESCRIPTION_DIR$locale/$CHANGELOGS_DIR/$versionCode.txt"
         }
+        // https://github.com/213YaZ786/Store/blob/main/app/src/main/java/com/yaz/store/data/net/ReleaseNet.kt#repoDescriptionUrl
+        // repoDescriptionUrl for the full description, the fastlane folder's full_description.txt, on the raw host at the release's [tag]
+        // as releaseNotesUrl reads the notes, so the page shows the release's own text; IllegalArgumentException when a part is not valid.
+        fun fullDescriptionUrl(repo: String, tag: String, locale: String): String {
+            require(validRepo(repo) && validTag(tag) && validLocale(locale)) { "bad locale" }
+            return "https://$RAW_HOST/$OWNER/$repo/$tag/$DESCRIPTION_DIR$locale/$FULL_DESCRIPTION_FILE"
+        }
+        private const val FULL_DESCRIPTION_FILE = "full_description.txt"
         private const val CHANGELOGS_DIR = "changelogs"
         // A changelog's name: the versionCode, digits only.
         private val CHANGELOG_FILE = Regex("[0-9]{1,12}\\.txt")
@@ -595,7 +603,7 @@ class ReleaseNet(cacheDir: File) : ReleaseSource {
                 }
                 PAGES_HOST -> u.query == null && (releaseFile(parts) != null || latestApp(parts) != null || repoIcon(parts) != null)
                 // A release's notes, read straight from the raw host at the release's tag (the app page's What's new).
-                RAW_HOST -> u.query == null && releaseNotes(parts) != null
+                RAW_HOST -> u.query == null && (releaseNotes(parts) != null || fullDescription(parts) != null)
                 else -> false
             }
         }
@@ -607,6 +615,16 @@ class ReleaseNet(cacheDir: File) : ReleaseSource {
             if (parts.size != 10 || parts[0].isNotEmpty() || parts[1] != OWNER) return null
             if ("${parts[4]}/${parts[5]}/${parts[6]}/" != DESCRIPTION_DIR || parts[8] != CHANGELOGS_DIR) return null
             if (!validRepo(parts[2]) || !validTag(parts[3]) || !validLocale(parts[7]) || !CHANGELOG_FILE.matches(parts[9])) return null
+            return parts[2]
+        }
+
+        // https://github.com/213YaZ786/Store/blob/main/app/src/main/java/com/yaz/store/data/net/ReleaseNet.kt#releaseFile
+        // releaseFile's allow-list shape for the full description Store reads at a tag (the app page, under What's new):
+        // "", owner, repo, tag, fastlane, metadata, android, locale, full_description.txt
+        private fun fullDescription(parts: List<String>): String? {
+            if (parts.size != 9 || parts[0].isNotEmpty() || parts[1] != OWNER) return null
+            if ("${parts[4]}/${parts[5]}/${parts[6]}/" != DESCRIPTION_DIR || parts[8] != FULL_DESCRIPTION_FILE) return null
+            if (!validRepo(parts[2]) || !validTag(parts[3]) || !validLocale(parts[7])) return null
             return parts[2]
         }
 

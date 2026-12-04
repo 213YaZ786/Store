@@ -19,9 +19,12 @@ object SparseWire {
     private const val REFUSED = 0
     private const val NEED = 1
     private const val INFO = 2
-    /** A real answer is a few hundred bytes. */
-    const val MAX_WIRE = 64 * 1024
+    /** A real answer is a few KB; the permissions' cap below (1000 names of 255 characters at most) fits, as in ApkInfoCodec.MAX_WIRE. */
+    const val MAX_WIRE = ApkInfoCodec.MAX_WIRE
     private const val MAX_WANTS = 4
+    // ApkInfoCodec's caps on the permissions: their count and the shape of a name.
+    const val MAX_PERMISSIONS = 1000
+    val PERMISSION = Regex("[A-Za-z0-9_.\\-:]{1,255}")
 
     fun write(answer: SparseAnswer, to: OutputStream) {
         val out = DataOutputStream(to)
@@ -46,6 +49,10 @@ object SparseWire {
                 out.writeUTF(i.label.orEmpty())
                 out.writeBoolean(i.label != null)
                 out.writeInt(i.minSdk)
+                // The permissions as ApkInfoCodec.write sends them, a count then the names; -1 when not known.
+                val permissions = i.permissions
+                out.writeInt(permissions?.size ?: -1)
+                permissions?.forEach(out::writeUTF)
             }
         }
         out.flush()
@@ -79,11 +86,16 @@ object SparseWire {
                     val hasLabel = input.readBoolean()
                     val minSdk = input.readInt()
                     if (minSdk !in 1..1000) throw InspectRefused("bad minSdkVersion")
+                    // ApkInfoCodec.read's list: the count capped before use; a name with odd characters is left out, the app is not refused for it.
+                    val count = input.readInt()
+                    if (count < -1 || count > MAX_PERMISSIONS) throw InspectRefused("too many items")
+                    val permissions = if (count < 0) null else List(count) { input.readUTF() }.filter { PERMISSION.matches(it) }.distinct()
                     SparseAnswer.Info(
                         SparseInfo(
                             packageName, versionCode, versionName,
                             if (hasLabel) ApkInfoCodec.clean(label, CatalogRules.MAX_LABEL).ifEmpty { null } else null,
-                            minSdk
+                            minSdk,
+                            permissions
                         )
                     )
                 }

@@ -21,7 +21,15 @@ data class Want(val start: Long, val length: Long, val kind: Kind) {
 }
 
 /** What the manifest and resources of an APK say, as far as the store lists them. */
-data class SparseInfo(val packageName: String, val versionCode: Long, val versionName: String, val label: String?, val minSdk: Int)
+// [permissions]: the manifest's uses-permission names (ApkInspect's), null when not known (an answer kept before they were read).
+data class SparseInfo(
+    val packageName: String,
+    val versionCode: Long,
+    val versionName: String,
+    val label: String?,
+    val minSdk: Int,
+    val permissions: List<String>? = null
+)
 
 sealed interface SparseAnswer {
     /** Fetch these ranges, then ask again with the next stage. */
@@ -72,7 +80,7 @@ object SparseInspect {
             }
             val info = ApkInspect.inspect(channel)
             if (info.splitName != null) return SparseAnswer.Refused
-            return SparseAnswer.Info(SparseInfo(info.packageName, info.versionCode, info.versionName, info.label, info.minSdk))
+            return SparseAnswer.Info(SparseInfo(info.packageName, info.versionCode, info.versionName, info.label, info.minSdk, info.permissions))
         } catch (e: Exception) {
             // Not a zip, damaged, cut: the caller lists the repo by its name.
             return SparseAnswer.Refused

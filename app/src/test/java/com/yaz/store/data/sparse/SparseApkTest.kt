@@ -238,6 +238,11 @@ class SparseApkTest {
         }
         val info = SparseAnswer.Info(SparseInfo("com.yaz.calculator", 12, "0.3.7", "Calculator", 31))
         assertEquals(info, roundTrip(info))
+        // The permissions travel too; an odd name is left out, too many refuse the answer.
+        val asks = SparseAnswer.Info(SparseInfo("com.yaz.calculator", 12, "0.3.7", "Calculator", 31, listOf("android.permission.CAMERA")))
+        assertEquals(asks, roundTrip(asks))
+        assertEquals(asks, roundTrip(SparseAnswer.Info(SparseInfo("com.yaz.calculator", 12, "0.3.7", "Calculator", 31, listOf("android.permission.CAMERA", "bad name/")))))
+        assertEquals(SparseAnswer.Refused, runCatching { roundTrip(SparseAnswer.Info(SparseInfo("com.yaz.calculator", 12, "0.3.7", "Calculator", 31, List(1001) { "p$it" }))) }.getOrDefault(SparseAnswer.Refused))
         assertEquals(SparseAnswer.Refused, roundTrip(SparseAnswer.Refused))
         val need = SparseAnswer.Need(listOf(Want(100, 200, Want.Kind.DIRECTORY)))
         assertEquals(need, roundTrip(need))

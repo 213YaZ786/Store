@@ -37,6 +37,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import android.content.pm.PackageManager
+import androidx.compose.animation.animateContentSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextDirection
+import com.yaz.store.ui.component.QuietButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,6 +92,10 @@ fun AppPageContent(
     details: ReleaseDetails?,
     actions: CardActions,
     whatsNew: String? = null,
+    /** The repo's full description at the release's tag (FullDescriptions), null when it has none. */
+    description: String? = null,
+    /** The labels of the permissions the waiting update asks and the installed app does not (newPermissions), empty for none. */
+    newPermissions: List<String> = emptyList(),
     onUninstall: (AppStatus) -> Unit = {},
     onSource: (AppStatus) -> Unit = {},
     seen: MutableSet<String> = androidx.compose.runtime.remember { mutableSetOf() }
@@ -137,6 +152,11 @@ fun AppPageContent(
                     // secondary buttons.
                     if (busy) Progress(job)
                     else if (packageStatus != Status.UP_TO_DATE) StateButton(status, job, actions, Modifier.fillMaxWidth())
+                    // Under Update, one line naming what the update asks in more (F-Droid's and Play's new permissions on an update);
+                    // nothing when it asks nothing new, while the queue works on the app, or when no update waits.
+                    if (!busy && status.state == AppState.UPDATE && newPermissions.isNotEmpty()) {
+                        Line(pluralStringResource(R.plurals.page_new_permissions, newPermissions.size, newPermissions.joinToString(", ")))
+                    }
                     // Secondary: ONE flow, Open, App info, Uninstall, Source code and Cancel in the kit's BalancedFlow, measured and balanced,
                     // every one the kit's pill at the Medium size, one label size for the whole group (rememberGroupLabelSize) and one height
                     // (Frontr 59: a detail page's actions in one flow, one shape).
@@ -191,6 +211,9 @@ fun AppPageContent(
                 // What's new of the release, as F-Droid's UpdatableAppRow shows a version's notes; nothing when the repo has none.
                 WhatsNew(whatsNew, Modifier.entrancePop(seen, "page-notes", 3))
 
+                // The repo's full description, three lines then More (UpdatableAppRow's expanding text); nothing when the repo has none.
+                FullDescription(description, Modifier.entrancePop(seen, "page-description", 4))
+
                 // One plain line, no zone: who updates the app. No package name.
                 installerWords(status)?.let { Line(stringResource(it)) }
 
@@ -236,6 +259,76 @@ private fun WhatsNew(whatsNew: String?, modifier: Modifier = Modifier) {
             modifier = Modifier.padding(horizontal = 8.dp)
         )
     }
+}
+
+// https://gitlab.com/fdroid/fdroidclient/-/blob/master/app/src/main/kotlin/org/fdroid/ui/apps/UpdatableAppRow.kt#UpdatableAppRow
+// The repo's full description as UpdatableAppRow shows a version's notes: `isExpanded` remembered (saved, so a page left and opened again
+// keeps it, ui-rules 24) and toggled by one button, the text in bodyMedium. Changes: the text is always there, folded to three lines while
+// not expanded (Play's and the App Store's "more" on a description) instead of hidden; the IconButton with ExpandIconArrow becomes the kit's
+// QuietButton saying More or Less, drawn only when three lines do not hold the text (TextLayoutResult.hasVisualOverflow); the
+// VerticalAnimatedVisibility becomes animateContentSize on the motion scheme's spatial spring, so opening grows the text, nothing jumps.
+// TalkBack reads the whole text folded too (a Text's semantics carry its whole string, whatever maxLines draws).
+// not ported: UpdatableAppRow's ListItem, BadgedBox, BadgeIcon, AsyncShimmerImage and VersionLine (the page has its own header and facts),
+// the Card and its padding (ui-rules 4 and 25: the text on the page, no zone), ListItemDefaults' selected colours (nothing is selected here)
+// not ported: UpdatableAppRowPreview, UpdatableAppRowRtl (the previews: StoreScreenshotTest draws the page, Arabic included)
+@Composable
+private fun FullDescription(whatsNew: String?, modifier: Modifier = Modifier) {
+    if (whatsNew == null) return
+    var isExpanded by rememberSaveable(whatsNew) { mutableStateOf(false) }
+    // Whether three lines cut the text, known from the folded layout and kept while expanded.
+    var isCut by remember(whatsNew) { mutableStateOf(false) }
+    Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            // Folded, the paragraphs' blank lines go so the three lines hold text, never a lone ellipsis; opened, the text as it is.
+            text = if (isExpanded) whatsNew else whatsNew.replace(Regex("\n\n+"), "\n"),
+            // Each paragraph read in its own script's direction (an English text on an Arabic phone keeps its full stops at the end).
+            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = if (isExpanded) Int.MAX_VALUE else 3,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { if (!isExpanded && it.hasVisualOverflow) isCut = true },
+            modifier = Modifier.fillMaxWidth().animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).padding(8.dp)
+        )
+        if (isCut) {
+            QuietButton(onClick = { isExpanded = !isExpanded }, modifier = Modifier.heightIn(min = MediumHeight)) {
+                MediumLabel(stringResource(if (isExpanded) R.string.page_less else R.string.page_more))
+            }
+        }
+    }
+}
+
+// https://gitlab.com/fdroid/fdroidclient/-/blob/master/app/src/main/kotlin/org/fdroid/install/SessionInstallManager.kt#SessionInstallManager
+// canDoAutoUpdate weighs the version's packageManifest against what the phone says of the installed package: context.packageManager
+// asked about packageName in a try, any failure (not installed, not visible) giving the safe answer. Here the permissions: the names the
+// update's manifest asks that the installed package does not request (PackageInfo.requestedPermissions, GET_PERMISSIONS), in the
+// manifest's order; every one when it requests none. Null when the package is not installed or the version's manifest was not read.
+// not ported: isAutoUpdateSupported, isPreApprovalLikelyBroken, requestPreapproval, preapproval, install, requestUserConfirmation,
+// getSessionParams, canDoAutoUpdate's targetSdk and installer checks, getInstallIntentSender, unregisterReceiver, safeSuspendCoroutine,
+// installLegacy, SafeContinuation (Store's install path is the install kit's and data/install's; only the installed package is read here)
+internal fun newPermissions(context: Context, packageName: String, packageManifest: List<String>?): List<String>? {
+    val sourceInfo =
+        try {
+            context.packageManager.getPackageInfo(packageName, PackageManager.GET_PERMISSIONS)
+        } catch (e: Exception) {
+            return null
+        }
+    val permissions = sourceInfo.requestedPermissions ?: return packageManifest
+    return packageManifest?.filter { it !in permissions }
+}
+
+// https://gitlab.com/fdroid/fdroidclient/-/blob/master/app/src/main/kotlin/org/fdroid/install/SessionInstallManager.kt#SessionInstallManager
+// A permission as Android names it to people, asked of the package manager as canDoAutoUpdate asks it, in a try whose failure gives the
+// fallback: the raw name's last part, for a permission Android does not know. [label] is the package manager's read (getPermissionInfo,
+// then PermissionInfo.loadLabel), a canned one in a test.
+internal fun permissionLabel(name: String, label: (String) -> CharSequence?): String {
+    val info =
+        try {
+            label(name)?.toString()
+        } catch (e: Exception) {
+            null
+        }
+    return if (info.isNullOrBlank()) name.substringAfterLast('.') else info.trim()
 }
 
 // One column of the facts strip: a value over its label, both centred, wrapping between words (the App Store's Information strip,
