@@ -4,8 +4,6 @@
 
 Installs our apps and keeps them up to date. No account, no tracking, no ads.
 
-<img src="fastlane/metadata/android/en-US/images/demo.gif" width="270" alt="Store in use"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="270" alt="Home"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="270" alt="An app's page">
-
 ## What it does
 
 - **Lists our apps**: the ones on your phone and the ones you can install.
@@ -37,7 +35,8 @@ Each release gives the file's SHA-256 and the SHA-256 of the certificate that si
 - Internet: GitHub only.
 - Install, update and delete apps: what Store is for.
 - Notifications: a confirmation Android needs, a failure, a finished update.
+- Advanced Protection: whether it is on, to say why Android blocks installs.
 
 ## Thanks
 
-GPL-3.0. Store stands on [App Manager](https://github.com/MuntashirAkon/AppManager) (GPL-3.0) for its installer, on the [GrapheneOS App Store](https://github.com/GrapheneOS/AppStore) (MIT) for the install flow, the checks and the queue, on [Accrescent](https://github.com/accrescent/accrescent) (Apache-2.0) and [F-Droid](https://gitlab.com/fdroid/fdroidclient) (GPL-3.0) for background updates and archived apps, on [komi-store](https://github.com/komi-store/komi-store) (Apache-2.0) for reading releases, and on [kotlin-retry](https://github.com/michaelbull/kotlin-retry) (ISC). Icons: Material Symbols (Apache-2.0).
+GPL-3.0. Store stands on [App Manager](https://github.com/MuntashirAkon/AppManager) (GPL-3.0) for its installer, on the [GrapheneOS App Store](https://github.com/GrapheneOS/AppStore) (MIT) for the install flow, the checks and the queue, on [Accrescent](https://github.com/accrescent/accrescent) (Apache-2.0) and [F-Droid](https://gitlab.com/fdroid/fdroidclient) (GPL-3.0) for background updates and archived apps, on [komi-store](https://github.com/komi-store/komi-store) (Apache-2.0) for reading releases, on [ReFra](https://github.com/IacobIonut01/ReFra) (Apache-2.0) for reading Advanced Protection, and on [kotlin-retry](https://github.com/michaelbull/kotlin-retry) (ISC). Icons: Material Symbols (Apache-2.0).
