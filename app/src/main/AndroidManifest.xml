@@ -18,6 +18,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- The type of that service: a transfer of data (Android 14 and later). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Whether Android 16's Advanced Protection is on, the reason the phone blocks installs (AdvancedProtectionManager). -->
+    <uses-permission android:name="android.permission.QUERY_ADVANCED_PROTECTION_MODE" />
 
     <!-- The door of the update kit: held by an app signed with one of our seven keys (android:knownCerts, API 31) or with Store's own key
          (the debug builds). DoorProvider checks the caller again inside call(). Android's known-signer permission:

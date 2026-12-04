@@ -30,6 +30,7 @@ import com.yaz.store.data.catalog.CatalogError
 import com.yaz.store.data.catalog.ReleaseDetails
 import com.yaz.store.data.install.InstallJob
 import com.yaz.store.data.install.JobStep
+import com.yaz.store.data.install.installNotAllowedMessage
 import com.yaz.store.data.settings.Settings
 import com.yaz.store.feature.app.AppPageContent
 import com.yaz.store.feature.home.CardActions
@@ -131,7 +132,7 @@ class StoreScreenshotTest {
     }
 
     // The screens also drawn at the edges (ui-rules 10 and 18).
-    private val edges = setOf("home_updates", "home_failed", "settings", "setup_start", "page_update")
+    private val edges = setOf("home_updates", "home_failed", "settings", "setup_start", "setup_blocked", "page_update")
 
     // The screen at 200 % text and on a 360 dp phone, by day: the font scale set before the content and put back after, as
     // Roborazzi's captureRoboImage does with its fontScale, the device by qualifiers as captureMultiDevice.
@@ -243,6 +244,14 @@ class StoreScreenshotTest {
     @Test
     fun setupStart() = capture("setup_start") {
         SetupContent(canInstall = false, notifying = false)
+    }
+
+    // The phone blocks installs while Advanced Protection is on: the install tile says so in the error colour, no longer a required step.
+    // captureMultiDevice's picture, as the others of this class:
+    // https://github.com/android/nowinandroid/blob/main/core/screenshot-testing/src/main/kotlin/com/google/samples/apps/nowinandroid/core/testing/util/ScreenshotHelper.kt#captureMultiDevice
+    @Test
+    fun setupBlocked() = capture("setup_blocked") {
+        SetupContent(canInstall = false, notifying = false, blockedLine = installNotAllowedMessage(false, true))
     }
 
     @Test

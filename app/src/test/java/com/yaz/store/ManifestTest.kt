@@ -89,6 +89,16 @@ class ManifestTest {
         )
     }
 
+    // isAdvancedProtectionEnabled and registerAdvancedProtectionCallback are @RequiresPermission(QUERY_ADVANCED_PROTECTION_MODE)
+    // (data/install/AdvancedProtection):
+    // https://github.com/LineageOS/android_frameworks_base/blob/lineage-23.0/core/java/android/security/advancedprotection/AdvancedProtectionManager.java#isAdvancedProtectionEnabled
+    @Test
+    fun `Store may ask whether Advanced Protection is on`() {
+        val uses = merged().getElementsByTagName("uses-permission")
+        val names = (0 until uses.length).map { (uses.item(it) as Element).attr("name") }
+        assertTrue("android.permission.QUERY_ADVANCED_PROTECTION_MODE" in names)
+    }
+
     @Test
     fun `MainActivity answers Android's App details`() {
         val activities = merged().getElementsByTagName("activity")

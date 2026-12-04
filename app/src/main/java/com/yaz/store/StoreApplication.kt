@@ -32,6 +32,8 @@ class StoreApplication : Application() {
             androidContext(this@StoreApplication)
             modules(appModule)
         }.koin
+        // Android 16's Advanced Protection, the reason installs are blocked: once, in the main process, as ReFra's GalleryApp.onCreate.
+        com.yaz.store.data.install.AdvancedProtection.init(this)
         // What a crash or a killed process left of an install: the copies and the sessions. Once, off the main thread.
         // The background check matches the setting at each start (it is not persisted across a restart of the phone, see data/update).
         com.yaz.store.data.update.UpdateJobs.sync(this, koin.get<com.yaz.store.data.settings.SettingsStore>().current)

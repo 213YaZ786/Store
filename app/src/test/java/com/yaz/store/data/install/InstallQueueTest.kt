@@ -1,7 +1,14 @@
 package com.yaz.store.data.install
 
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.os.Looper
+import android.security.advancedprotection.AdvancedProtectionManager
+import androidx.test.core.app.ApplicationProvider
+import com.yaz.store.R
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.util.ReflectionHelpers
 import com.yaz.store.core.apk.ApkInfo
 import com.yaz.store.core.install.InstallFailure
 import com.yaz.store.core.install.InstallMessages
@@ -585,5 +592,79 @@ class InstallQueueTest {
         settled("com.yaz.alpha")
         queue.dismiss("com.yaz.alpha")
         assertNull(job("com.yaz.alpha"))
+    }
+
+    // The words of a blocked install, the four cases: nothing while installs are allowed, Advanced Protection on or not.
+    @Test
+    fun `the blocked line names Advanced Protection only while it is on and installs are blocked`() {
+        assertNull(installNotAllowedMessage(isAppInstallationAllowed = true, isAdvancedProtectionEnabled = false))
+        assertNull(installNotAllowedMessage(isAppInstallationAllowed = true, isAdvancedProtectionEnabled = true))
+        assertEquals(R.string.install_not_allowed, installNotAllowedMessage(isAppInstallationAllowed = false, isAdvancedProtectionEnabled = false))
+        assertEquals(
+            R.string.install_blocked_by_protection,
+            installNotAllowedMessage(isAppInstallationAllowed = false, isAdvancedProtectionEnabled = true)
+        )
+    }
+
+    // The monitor through Robolectric's ShadowAdvancedProtectionManager (4.18.1): its setAdvancedProtectionEnabled is the hidden system API,
+    // reached by reflection on the manager as the shadow implements it, and triggerListeners runs each callback on the executor it was
+    // registered with, here the main looper.
+    // https://github.com/robolectric/robolectric/blob/master/shadows/framework/src/main/java/org/robolectric/shadows/ShadowAdvancedProtectionManager.java#ShadowAdvancedProtectionManager
+    private fun setAdvancedProtectionEnabled(manager: AdvancedProtectionManager, enabled: Boolean) {
+        ReflectionHelpers.callInstanceMethod<Unit>(
+            manager, "setAdvancedProtectionEnabled", ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, enabled)
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    fun `the monitor reads Advanced Protection and follows its callback`() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val manager = context.getSystemService(AdvancedProtectionManager::class.java)
+        assertNotNull(manager)
+        setAdvancedProtectionEnabled(manager, true)
+        val monitor = AdvancedProtectionMonitor()
+        monitor.init(context)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(monitor.isEnabled)
+        setAdvancedProtectionEnabled(manager, false)
+        assertFalse(monitor.isEnabled)
+        assertFalse(monitor.enabled.value)
+        setAdvancedProtectionEnabled(manager, true)
+        assertTrue(monitor.enabled.value)
+        setAdvancedProtectionEnabled(manager, false)
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun `the monitor stays off below Android 16`() {
+        val monitor = AdvancedProtectionMonitor()
+        monitor.init(ApplicationProvider.getApplicationContext())
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(monitor.isEnabled)
+    }
+
+    // A phone without the service (getSystemService answers null), then one whose service throws: off, and nothing thrown.
+    @Test
+    fun `the monitor stays off without the service or when it throws`() {
+        val base = ApplicationProvider.getApplicationContext<android.content.Context>()
+        base.getSystemService(AdvancedProtectionManager::class.java)?.let { setAdvancedProtectionEnabled(it, true) }
+        val missing = object : ContextWrapper(base) {
+            override fun getApplicationContext() = this
+            override fun getSystemService(name: String): Any? =
+                if (name == android.content.Context.ADVANCED_PROTECTION_SERVICE) null else super.getSystemService(name)
+        }
+        val throwing = object : ContextWrapper(base) {
+            override fun getApplicationContext() = this
+            override fun getSystemService(name: String): Any? =
+                if (name == android.content.Context.ADVANCED_PROTECTION_SERVICE) throw SecurityException() else super.getSystemService(name)
+        }
+        listOf(missing, throwing).forEach { context ->
+            val monitor = AdvancedProtectionMonitor()
+            monitor.init(context)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(monitor.isEnabled)
+        }
+        base.getSystemService(AdvancedProtectionManager::class.java)?.let { setAdvancedProtectionEnabled(it, false) }
     }
 }

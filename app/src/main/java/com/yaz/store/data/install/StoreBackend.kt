@@ -100,14 +100,27 @@ class StoreBackend(
     override fun cancelInstall() = installer.cancel()
 
     // https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/util/PackageManagerUtils.kt#throwIfAppInstallationNotAllowed
-    // The source's check: isAppInstallationAllowed() false throws UserRestrictionException (core/install/InstallAllowed).
+    // The source's check: isAppInstallationAllowed() false throws UserRestrictionException (core/install/InstallAllowed), its words
+    // naming Advanced Protection while it is on (installNotAllowedMessage).
     override fun throwIfAppInstallationNotAllowed() {
-        if (!isAppInstallationAllowed(context)) {
-            throw UserRestrictionException(context.getString(R.string.install_not_allowed))
+        val allowed = isAppInstallationAllowed(context)
+        if (!allowed) {
+            val message = installNotAllowedMessage(allowed, AdvancedProtection.isEnabled)!!
+            throw UserRestrictionException(context.getString(message))
         }
     }
 
     private companion object {
         val inspectLock = Mutex()
     }
+}
+
+// https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/util/PackageManagerUtils.kt#throwIfAppInstallationNotAllowed
+// The words of the source's UserRestrictionException: none while app installation is allowed (even with Advanced Protection on); else
+// Advanced Protection named while it is on (it sets DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY, AdvancedProtectionManager's
+// FEATURE_ID_DISALLOW_INSTALL_UNKNOWN_SOURCES), else the plain line. Read by the queue, the door and the guide's install tile.
+fun installNotAllowedMessage(isAppInstallationAllowed: Boolean, isAdvancedProtectionEnabled: Boolean): Int? = when {
+    isAppInstallationAllowed -> null
+    isAdvancedProtectionEnabled -> R.string.install_blocked_by_protection
+    else -> R.string.install_not_allowed
 }

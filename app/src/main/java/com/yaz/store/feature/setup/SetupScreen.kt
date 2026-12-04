@@ -52,6 +52,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.yaz.store.R
+import com.yaz.store.core.install.isAppInstallationAllowed
+import com.yaz.store.data.install.AdvancedProtection
+import com.yaz.store.data.install.installNotAllowedMessage
 import com.yaz.store.data.settings.SettingsStore
 import com.yaz.store.data.update.UpdateJobs
 import com.yaz.store.ui.component.LoadingMark
@@ -69,6 +72,8 @@ import org.koin.compose.koinInject
  * The few choices worth making as tiles, each read from the system again each time the screen comes back: allowing installs (required, in error
  * while refused), notifications, and the check in the background (on only when the person turns it on). The check is not counted among the steps left.
  */
+// [blockedLine]: the words of installNotAllowedMessage (data/install/StoreBackend.kt) while the phone blocks installs, null otherwise. Blocked,
+// the install tile shows them in the error colour and is no longer a required step; its tap still opens Android's screen.
 @Composable
 fun rememberSetupTiles(
     canInstall: Boolean,
@@ -76,17 +81,19 @@ fun rememberSetupTiles(
     backgroundCheck: Boolean,
     onAllowInstalls: () -> Unit,
     onAllowNotifications: () -> Unit,
-    onBackground: () -> Unit
+    onBackground: () -> Unit,
+    blockedLine: Int? = null
 ): List<SetupTile> {
     val installs = stringResource(R.string.setup_installs)
     val notifications = stringResource(R.string.setup_notifications)
     val background = stringResource(R.string.settings_background)
+    val blocked = blockedLine != null
     return listOf(
         SetupTile(
             id = "installs", name = installs, title = installs, icon = AppIcons.Apps,
-            state = stringResource(if (canInstall) R.string.setup_allowed else R.string.setup_not_allowed_yet),
+            state = stringResource(blockedLine ?: if (canInstall) R.string.setup_allowed else R.string.setup_not_allowed_yet),
             summary = stringResource(R.string.setup_installs_summary),
-            done = canInstall, required = true, error = !canInstall,
+            done = canInstall && !blocked, required = !blocked, error = !canInstall || blocked,
             onClick = onAllowInstalls
         ),
         SetupTile(
@@ -124,6 +131,9 @@ fun SetupScreen(onStart: (origin: Offset) -> Unit) {
         onPauseOrDispose { }
     }
     val canInstall = remember(checks) { context.packageManager.canRequestPackageInstalls() }
+    // The phone's own block (the user restrictions) and its reason, Advanced Protection, followed while the guide is open.
+    val installationAllowed = remember(checks) { isAppInstallationAllowed(context) }
+    val advancedProtection by AdvancedProtection.enabled.collectAsState()
     val hasNotificationPermission = remember(checks) {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -147,7 +157,8 @@ fun SetupScreen(onStart: (origin: Offset) -> Unit) {
             if (on && !hasNotificationPermission) requestNotification.launch(Manifest.permission.POST_NOTIFICATIONS)
         },
         reopened = reopened,
-        onStart = onStart
+        onStart = onStart,
+        blockedLine = installNotAllowedMessage(installationAllowed, advancedProtection)
     )
 }
 
@@ -167,9 +178,10 @@ fun SetupContent(
     onAllowNotifications: () -> Unit = {},
     onBackground: () -> Unit = {},
     reopened: Boolean = false,
-    onStart: (origin: Offset) -> Unit = {}
+    onStart: (origin: Offset) -> Unit = {},
+    blockedLine: Int? = null
 ) {
-    val steps = rememberSetupTiles(canInstall, notifying, backgroundCheck, onAllowInstalls, onAllowNotifications, onBackground)
+    val steps = rememberSetupTiles(canInstall, notifying, backgroundCheck, onAllowInstalls, onAllowNotifications, onBackground, blockedLine)
     // WhatsNewView's body as Frontr took it: the scrolling content is a block centred in the window when shorter than it (the
     // viewport is the block's minimum height). Drawn over the whole window, so it keeps clear of the system bars itself.
     BoxWithConstraints(Modifier.fillMaxSize()) {
