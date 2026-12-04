@@ -1,7 +1,7 @@
 package com.yaz.store.navigation
 
 // Ported from Files (YAZ/Files at HEAD, navigation/FilesApp.kt), itself from Calculator (https://github.com/213YaZ786/Calculator, navigation/CalculatorApp.kt):
-// the NavHost (its predictive pop on: the base kit's PlainBack is not called). Store's routes: Home, an app's page, Settings; the guide is no route, it is drawn over them
+// the NavHost and PlainBack (the base kit's). Store's routes: Home, an app's page, Settings; the guide is no route, it is drawn over them
 // (as Frontr's welcome, below). The ViewModel of Home belongs to the activity (androidx.lifecycle.viewmodel.compose.viewModel with the activity as owner,
 // https://developer.android.com/topic/libraries/architecture/viewmodel/viewmodel-factories), so the list and the queue are read once for every
 // screen. A route with an argument is Navigation Compose's own recipe (https://developer.android.com/guide/navigation/design#compose).
@@ -104,8 +104,7 @@ object Routes {
  * https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/navigation/FrontrApp.kt#FrontrApp
  * Its tabs, pager and dock come over as Store's two places (Apps, Settings), its NavHost's scale and fade too.
  * not ported: FrontrApp's update prompt, link sheet, Subreddits' landing, shared transitions and lastTab (Frontr's own screens and
- * settings), the predictive back's shrink of the tabs (Store's back on the tabs is Settings to Apps, then the system's; the
- * NavHost's own predictive pop follows the gesture from the app's page), clearsPill (Store has no reading column: on the side the
+ * settings), the predictive back's shrink of the tabs (Store's PlainBack), clearsPill (Store has no reading column: on the side the
  * pages always clear the dock), Readable (Frontr's reading width: the guide keeps its own 720 dp)
  */
 @Composable
@@ -276,12 +275,8 @@ fun StoreApp(showApp: String? = null, onShown: () -> Unit = {}) {
                 AppPageScreen(model, entry.arguments?.getString("package").orEmpty(), onBack = { nav.popBackStack() })
             }
         }
-        // Predictive back is on: the NavHost's own handler follows the thumb from the app's page back to Home with its pop transitions
-        // (NavHost's rememberNavHostEventHandler, enabled while its back stack holds more than Home, seeks popExitTransition and
-        // popEnterTransition with the gesture's progress):
-        // https://github.com/androidx/androidx/blob/androidx-main/navigation/navigation-compose/src/commonMain/kotlin/androidx/navigation/compose/NavHost.kt#NavHost
-        // On Home no handler of the NavHost is enabled; Settings' BackHandler brings Apps back, then the system takes the gesture.
-        // Declared after the NavHost's, so back closes the guide first.
+        PlainBack(nav)
+        // Declared after the NavHost's and PlainBack, so back closes the guide first.
         PredictiveBackHandler(enabled = showWelcome) { events ->
             try {
                 events.collect { }

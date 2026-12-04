@@ -19,6 +19,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.platform.testTag
 import org.junit.Assert.assertTrue
@@ -278,6 +279,38 @@ class HomeContentTest {
         println("progress line heights px: downloading=$downloading checking=$checking installing=$installing")
         assertEquals(downloading, checking, 0.5f)
         assertEquals(downloading, installing, 0.5f)
+    }
+
+    // https://developer.android.com/develop/ui/compose/testing#semantics
+    // The app's page (point 22): the bar and its line under it centred on the page's content (the root's centre: the page's column is
+    // centred with one gutter each side), and the block as high in every active step. Bounds read with the unmerged finders of Compose's
+    // testing guide; the bar is the node carrying ProgressBarRangeInfo.
+    @Test
+    fun `the page's progress is centred and as high in every step`() {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        var job by mutableStateOf(InstallJob(calculator.entry, handOver = false, serial = 1, step = JobStep.QUEUED, progress = 0.42f))
+        compose.setContent {
+            com.yaz.store.feature.app.AppPageContent(calculator, job, Fixtures.release, CardActions({}, {}, {}, {}))
+        }
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val centre = (root.left + root.right) / 2f
+        val heights = mutableMapOf<JobStep, Float>()
+        for ((step, line) in listOf(
+            JobStep.QUEUED to "Waiting", JobStep.DOWNLOADING to "42%", JobStep.CHECKING to "Checking", JobStep.INSTALLING to "Installing"
+        )) {
+            job = job.copy(step = step)
+            compose.waitForIdle()
+            val block = compose.onNodeWithContentDescription(jobText(context, job)).fetchSemanticsNode().boundsInRoot
+            val bar = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo), useUnmergedTree = true)
+                .onFirst().fetchSemanticsNode().boundsInRoot
+            val words = compose.onNodeWithText(line, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            println("page progress $step px: page centre=$centre bar centre=${(bar.left + bar.right) / 2f} line centre=${(words.left + words.right) / 2f} block height=${block.height}")
+            assertEquals(centre, (bar.left + bar.right) / 2f, 1f)
+            assertEquals(centre, (words.left + words.right) / 2f, 1f)
+            heights[step] = block.height
+        }
+        val downloading = heights.getValue(JobStep.DOWNLOADING)
+        heights.values.forEach { assertEquals(downloading, it, 0.5f) }
     }
 
     @Test

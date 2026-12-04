@@ -37,12 +37,12 @@ class ManifestTest {
         assertEquals("sync", application.attr("memtagMode"))
     }
 
-    // Point 21: predictive back on, the opt-in of https://developer.android.com/guide/navigation/custom-back/predictive-back-gesture#opt-predictive
-    // (android:enableOnBackInvokedCallback="true" on the application), read in the merged manifest as the test above reads its flags.
+    // Predictive back off (the user, 2026-12-04), the opt-out of https://developer.android.com/guide/navigation/custom-back/predictive-back-gesture#opt-predictive
+    // (android:enableOnBackInvokedCallback="false" on the application), read in the merged manifest as the test above reads its flags.
     @Test
-    fun `the application opts in to predictive back`() {
+    fun `the application turns predictive back off`() {
         val application = merged().getElementsByTagName("application").item(0) as Element
-        assertEquals("true", application.attr("enableOnBackInvokedCallback"))
+        assertEquals("false", application.attr("enableOnBackInvokedCallback"))
     }
 
     @Test

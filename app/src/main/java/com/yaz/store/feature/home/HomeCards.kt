@@ -386,7 +386,7 @@ internal fun StateButton(status: AppStatus, job: InstallJob?, actions: CardActio
 
 /** A round-capped stroke of [width], as LinearThickWavyProgressIndicatorSample builds its thick one (androidx material3 samples, ProgressIndicatorSamples.kt). */
 @Composable
-private fun rememberRoundStroke(width: Dp): Stroke {
+internal fun rememberRoundStroke(width: Dp): Stroke {
     val px = with(LocalDensity.current) { width.toPx() }
     return remember(px) { Stroke(width = px, cap = StrokeCap.Round) }
 }

@@ -164,7 +164,8 @@ class StoreScreenshotTest {
     // The screens also drawn at the edges (ui-rules 10 and 18).
     private val edges = setOf(
         "home_updates", "home_failed", "settings", "setup_start", "setup_blocked", "page_update",
-        "home_current", "page_current", "settings_on", "home_two_actions", "page_description", "page_update_permission"
+        "home_current", "page_current", "settings_on", "home_two_actions", "page_description", "page_update_permission",
+        "page_downloading"
     )
 
     // The screen at 200 % text and on a 360 dp phone, by day: the font scale set before the content and put back after, as
@@ -424,6 +425,20 @@ class StoreScreenshotTest {
     @Test
     fun pageDownloading() = capture("page_downloading") {
         AppPageContent(Fixtures.calculator, downloading(Fixtures.calculator, 1, 0.42f), Fixtures.release, actions)
+    }
+
+    // https://github.com/takahirom/roborazzi/blob/main/sample-android/src/test/java/com/github/takahirom/roborazzi/sample/WindowCaptureTest.kt#WindowCaptureTest
+    // The page while the queue checks, then installs, the app (point 22): the bar indeterminate, the step's words under it; captured as
+    // pageDownloading is, through capture() above.
+    @Test
+    fun pageChecking() = capture("page_checking", rtl = false) {
+        AppPageContent(Fixtures.calculator, InstallJob(Fixtures.calculator.entry, handOver = false, serial = 1, step = JobStep.CHECKING), Fixtures.release, actions)
+    }
+
+    // https://github.com/takahirom/roborazzi/blob/main/sample-android/src/test/java/com/github/takahirom/roborazzi/sample/WindowCaptureTest.kt#WindowCaptureTest
+    @Test
+    fun pageInstalling() = capture("page_installing", rtl = false) {
+        AppPageContent(Fixtures.calculator, InstallJob(Fixtures.calculator.entry, handOver = false, serial = 1, step = JobStep.INSTALLING), Fixtures.release, actions)
     }
 
     @Test

@@ -69,7 +69,12 @@ import com.yaz.store.feature.home.CardActions
 import com.yaz.store.feature.home.HomeModel
 import com.yaz.store.feature.home.MediumHeight
 import com.yaz.store.feature.home.MediumLabel
-import com.yaz.store.feature.home.Progress
+import com.yaz.store.data.install.JobStep
+import com.yaz.store.feature.home.jobText
+import com.yaz.store.feature.home.rememberRoundStroke
+import com.yaz.store.ui.component.LinearWavyProgress
+import androidx.compose.ui.semantics.contentDescription
+import java.text.NumberFormat
 import com.yaz.store.feature.home.StateButton
 import androidx.compose.ui.text.style.TextAlign
 import com.yaz.store.feature.home.detailsKey
@@ -150,7 +155,7 @@ fun AppPageContent(
                     // Primary: StateButton (Install, Update, Hand over, the reason, Enable for a disabled app); while the queue works on the
                     // app, its progress line alone, Cancel going to the secondary group; an app that is up to date has Open instead, among the
                     // secondary buttons.
-                    if (busy) Progress(job)
+                    if (busy) PageProgress(job)
                     else if (packageStatus != Status.UP_TO_DATE) StateButton(status, job, actions, Modifier.fillMaxWidth())
                     // Under Update, one line naming what the update asks in more (F-Droid's and Play's new permissions on an update);
                     // nothing when it asks nothing new, while the queue works on the app, or when no update waits.
@@ -351,6 +356,55 @@ internal fun versionChange(installed: String, offered: String, locale: Locale): 
     val formatter = BidiFormatter.getInstance(locale)
     val arrow = if (formatter.isRtlContext) "←" else "→"
     return formatter.unicodeWrap(installed) + " " + arrow + " " + formatter.unicodeWrap(offered)
+}
+
+// https://github.com/213YaZ786/Store/blob/main/app/src/main/java/com/yaz/store/feature/home/HomeCards.kt#Progress
+// Home's progress line, laid out for the page as GrapheneOS App Store's details show a package's state under the header, on the details'
+// own width (DetailsScreen.kt, bindViews: itemView.set(this, pkgState)). Progress's steps kept: the description from jobText for
+// TalkBack on the merged block, the thick round stroke, the percentage in the screen's first locale, the wavy bar determinate while it
+// downloads and indeterminate otherwise. Changes: a centred column instead of the row, the bar on the page's whole content width, and
+// under it one line in bodyMedium, always there (the percentage while it downloads, the step's words otherwise), so the block keeps its
+// height from step to step; no icon slot, as nothing stands above it on the page.
+// not ported: Progress's icon-wide slot and its empty-line stand-in (replaced by the line under the bar); rememberRoundStroke is called,
+// not copied
+@Composable
+internal fun PageProgress(job: InstallJob, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val description = jobText(context, job)
+    val thick = rememberRoundStroke(8.dp)
+    // The figure in the screen's first locale, as Progress formats it (java.text.NumberFormat.getPercentInstance(Locale)).
+    val locale = LocalConfiguration.current.locales[0]
+    val percent = remember(locale) { NumberFormat.getPercentInstance(locale) }
+    val downloading = job.step == JobStep.DOWNLOADING
+    Column(
+        modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = description },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (downloading) {
+            LinearWavyProgress(
+                progress = { job.progress.coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(14.dp),
+                color = MaterialTheme.colorScheme.primary,
+                stroke = thick,
+                trackStroke = thick
+            )
+        } else {
+            LinearWavyProgress(
+                modifier = Modifier.fillMaxWidth().height(14.dp),
+                color = MaterialTheme.colorScheme.primary,
+                stroke = thick,
+                trackStroke = thick
+            )
+        }
+        Text(
+            if (downloading) percent.format(job.progress.coerceIn(0f, 1f).toDouble()) else description,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            minLines = 1
+        )
+    }
 }
 
 // A plain centred line under the facts.
