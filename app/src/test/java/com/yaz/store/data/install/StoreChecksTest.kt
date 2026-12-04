@@ -2,6 +2,7 @@ package com.yaz.store.data.install
 
 import com.yaz.store.core.apk.ApkInfo
 import com.yaz.store.data.catalog.StoreEntry
+import com.yaz.store.data.catalog.SumsDigest
 import com.yaz.store.data.trust.OurKeys
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -66,6 +67,32 @@ class StoreChecksTest {
         assertNull(StoreChecks.expectedSum("${"z".repeat(64)}  Calculator-0.3.6.apk\n", "Calculator-0.3.6.apk"))
         assertNull(StoreChecks.expectedSum("", "Calculator-0.3.6.apk"))
         assertNull(StoreChecks.expectedSum("\n\n   \n", "Calculator-0.3.6.apk"))
+    }
+
+    // sha512sum's lines (GNU coreutils, the same format with 128 hex digits), as the CI writes SHA512SUMS.txt, and the table's Android
+    // types, Checksum's own constants (https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/content/pm/Checksum.java#Checksum).
+    @Test
+    fun `a SHA512SUMS line is read with SHA-512's length only`() {
+        val long = "d".repeat(128)
+        val sums = "$long  ./Calculator-0.3.6.apk\n"
+        assertEquals(long, StoreChecks.expectedSum(sums, "Calculator-0.3.6.apk", SumsDigest.SHA512))
+        assertEquals(long, StoreChecks.expectedSum("${"D".repeat(128)} *Calculator-0.3.6.apk\r\n", "Calculator-0.3.6.apk", SumsDigest.SHA512))
+        // A SHA-256 line is no SHA-512, and a SHA-512 line no SHA-256; neither is a digest of another length.
+        assertNull(StoreChecks.expectedSum("$digest  ./Calculator-0.3.6.apk\n", "Calculator-0.3.6.apk", SumsDigest.SHA512))
+        assertNull(StoreChecks.expectedSum(sums, "Calculator-0.3.6.apk", SumsDigest.SHA256))
+        assertNull(StoreChecks.expectedSum(sums, "Calculator-0.3.6.apk"))
+        assertNull(StoreChecks.expectedSum("${"d".repeat(96)}  ./Calculator-0.3.6.apk\n", "Calculator-0.3.6.apk", SumsDigest.SHA512))
+        assertNull(StoreChecks.expectedSum("${"g".repeat(128)}  ./Calculator-0.3.6.apk\n", "Calculator-0.3.6.apk", SumsDigest.SHA512))
+    }
+
+    @Test
+    fun `the table lists the strongest digest first, each with its own file, length and Android type`() {
+        assertEquals(listOf(SumsDigest.SHA512, SumsDigest.SHA256), SumsDigest.entries.toList())
+        assertEquals(listOf("SHA512SUMS.txt", "SHA256SUMS.txt"), SumsDigest.entries.map { it.file })
+        // Each length is the one MessageDigest gives for its algorithm.
+        for (d in SumsDigest.entries) assertEquals(d.hexLength, java.security.MessageDigest.getInstance(d.algorithm).digestLength * 2)
+        assertEquals(android.content.pm.Checksum.TYPE_WHOLE_SHA512, SumsDigest.SHA512.type)
+        assertEquals(android.content.pm.Checksum.TYPE_WHOLE_SHA256, SumsDigest.SHA256.type)
     }
 
     @Test

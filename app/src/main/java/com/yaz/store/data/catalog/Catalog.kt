@@ -12,7 +12,7 @@ package com.yaz.store.data.catalog
 // - app.json is read with kotlinx.serialization's Json, ignoring unknown keys
 //   (https://github.com/Kotlin/kotlinx.serialization/blob/master/docs/json.md#ignoring-unknown-keys); its fields are the ones the shared CI
 //   wrote until 2026-11-01 (Modules shared/base/root/.github/workflows/build.yml.tpl, "Write app.json and the icon"); a release since then
-//   carries only the APK and SHA256SUMS.txt, and the words and the icon are read from the repo (RepoDescriptions, IconStore).
+//   carries only the APK and its sums (SHA256SUMS.txt, and SHA512SUMS.txt since 2026-12-04), and the words and the icon are read from the repo (RepoDescriptions, IconStore).
 // - A package name by Android's own rule: AOSP FrameworkParsingPackageUtils.validateName
 //   (https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/content/pm/parsing/FrameworkParsingPackageUtils.java).
 // - The description by the phone's languages, fastlane's locale folders (en-US, fr-FR) as GrapheneOS' App Store chooses a language
@@ -20,6 +20,7 @@ package com.yaz.store.data.catalog
 //   Android's LocaleList (https://developer.android.com/reference/android/os/LocaleList).
 // - At most four releases at a time: kotlinx.coroutines' Semaphore
 //   (https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines.sync/-semaphore/).
+import android.content.pm.Checksum
 import android.content.res.Resources
 import android.os.Build
 import com.yaz.store.core.apk.ApkInfoCodec
@@ -52,6 +53,19 @@ import java.io.File
 import java.time.Instant
 import java.time.format.DateTimeParseException
 
+// https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/content/pm/Checksum.java#Checksum
+// The digests a release's sums file may carry, the strongest first: the sums file's name (the shared CI writes SHA512SUMS.txt and
+// SHA256SUMS.txt, GNU coreutils' sha512sum and sha256sum lines), MessageDigest's name, the digest's length in hex, and Android's
+// Checksum type of the same digest (TYPE_WHOLE_SHA512, TYPE_WHOLE_SHA256), the one handed with the install session. The next one is
+// a line on top. A release is read and checked with the first one it has (Catalog.fromApk, Fetch.checked); its name is what is kept.
+// not ported: writeToStream, writeToParcel, describeContents, newArray, createFromParcel, __metadata (Android's own Checksum class:
+// only its type constants are named here)
+@Suppress("DEPRECATION") // The whole-file types are marked "not platform enforced": the check is Store's own, before the install.
+enum class SumsDigest(val file: String, val algorithm: String, val hexLength: Int, val type: Int) {
+    SHA512("SHA512SUMS.txt", "SHA-512", 128, Checksum.TYPE_WHOLE_SHA512),
+    SHA256("SHA256SUMS.txt", "SHA-256", 64, Checksum.TYPE_WHOLE_SHA256)
+}
+
 /** One app of ours, as app.json of its latest release describes it. */
 data class StoreEntry(
     val repo: String,
@@ -74,10 +88,12 @@ data class StoreEntry(
      */
     val unread: Boolean = false,
     /** The release has no app.json: package, version and label were read from the APK by ranges (data/sparse). */
-    val sparse: Boolean = false
+    val sparse: Boolean = false,
+    /** The strongest sums file the release has, as the list read it (SHA-256 for a release read from app.json). */
+    val sums: SumsDigest = SumsDigest.SHA256
 ) {
     val apkUrl: String? get() = apkName?.let { ReleaseNet.downloadUrl(repo, tag, it) }
-    val sumsUrl: String get() = ReleaseNet.downloadUrl(repo, tag, "SHA256SUMS.txt")
+    val sumsUrl: String get() = ReleaseNet.downloadUrl(repo, tag, sums.file)
     val pageUrl: String get() = "https://github.com/${ReleaseNet.OWNER}/$repo/releases/tag/$tag"
 }
 
@@ -174,7 +190,7 @@ object CatalogRules {
     private val LOCALE = Regex("[A-Za-z0-9_-]{1,$MAX_LOCALE_TAG}")
     // A release APK's name: GitHub's file name alphabet, 200 at most.
     private val APK = Regex("[A-Za-z0-9._-]{1,200}")
-    private val SUM = Regex("[0-9a-fA-F]{64}")
+    private val SUM = Regex("[0-9a-fA-F]+")
 
     /** Whether [name] is a package name by Android's rule and at most 255 characters. */
     fun validPackage(name: String): Boolean = name.length <= MAX_PACKAGE && PACKAGE.matches(name)
@@ -219,7 +235,7 @@ object CatalogRules {
     }
 
     /**
-     * The names of the release APKs a SHA256SUMS.txt lists, in its order, without the debug ones: a line is the digest, whitespace, an optional
+     * The names of the release APKs a sums file (SHA512SUMS.txt or SHA256SUMS.txt) lists, in its order, without the debug ones: a line is the digest, whitespace, an optional
      * '*' and a name, which may start with "./" (the CI runs sha256sum on "./<file>"); only names [validApk] accepts. The line reading is
      * data/install/StoreChecks.expectedSum's, after GNU coreutils' checksum file format
      * (https://www.gnu.org/software/coreutils/manual/html_node/md5sum-invocation.html).
@@ -229,7 +245,8 @@ object CatalogRules {
         for (raw in sums.lineSequence()) {
             val line = raw.trim()
             val cut = line.indexOfFirst { it == ' ' || it == '\t' }
-            if (cut != 64 || !SUM.matches(line.substring(0, cut))) continue
+            // A digest of the length of one of the table's (SumsDigest): a SHA512SUMS.txt or a SHA256SUMS.txt line.
+            if (SumsDigest.entries.none { it.hexLength == cut } || !SUM.matches(line.substring(0, cut))) continue
             val name = line.substring(cut).trim().removePrefix("*").removePrefix("./")
             if (validApk(name) && names.size < MAX_APKS) names.add(name)
         }
@@ -506,7 +523,7 @@ class Catalog(
 
     // One repo: the tag of its latest release from the first hop of latest/download/SHA256SUMS.txt, then app.json of that tag when the release
     // has one (the older releases), the APK for this phone among the ones it lists, and icon.png when the release has one. A 404 on app.json is a
-    // release without it (every release since the CI keeps only the APK and the sums): its APKs are named by SHA256SUMS.txt and read by ranges
+    // release without it (every release since the CI keeps only the APK and the sums): its APKs are named by its strongest sums file and read by ranges
     // (fromApk). An app.json that does not pass the rules is no app of ours.
     // The words: the repo's own short description first, the newest (RepoDescriptions, fastlane layout), then app.json's of an old release, then
     // the repo's "about" on GitHub (wordsOf).
@@ -541,19 +558,27 @@ class Catalog(
         }
     }
 
-    // A release with no app.json: the non-debug APKs named by its SHA256SUMS.txt (a 404 or no APK in it is no app), the one for this phone
+    // A release with no app.json: the non-debug APKs named by its strongest sums file (no sums file or no APK in it is no app), the one for this phone
     // (komi-store's asset choice, https://github.com/komi-store/komi-store, AssetArchitectureMatcher.kt, through AbiChoice), and what that APK
     // says read by ranges (https://www.rfc-editor.org/rfc/rfc9110#section-14, data/sparse). An APK that cannot be read is the repo by its name with
     // Install, as komi-store lists a repo by its name (https://github.com/komi-store/komi-store); the full install path checks the file.
     // Its description is the repo's own short description (wordsOf), else the repo's "about" on GitHub, already in the repo list ([about], "" when
     // GitHub has none: no line then).
     private suspend fun fromApk(repo: String, tag: String, about: String, tags: List<String>, phoneAbis: List<String>): Outcome {
-        val sums = try {
-            source.getJson(ReleaseNet.downloadUrl(repo, tag, "SHA256SUMS.txt"))
-        } catch (e: NetError) {
-            if (e.kind == NetError.Kind.NOT_FOUND) return Outcome.Skipped
-            throw e
+        // The strongest sums file the release has (SumsDigest's order): a release made before SHA512SUMS.txt answers 404 for it.
+        var digest: SumsDigest? = null
+        var sums = ""
+        for (candidate in SumsDigest.entries) {
+            sums = try {
+                source.getJson(ReleaseNet.downloadUrl(repo, tag, candidate.file))
+            } catch (e: NetError) {
+                if (e.kind == NetError.Kind.NOT_FOUND) continue
+                throw e
+            }
+            digest = candidate
+            break
         }
+        if (digest == null) return Outcome.Skipped
         val names = CatalogRules.apkNames(sums)
         if (names.isEmpty()) return Outcome.Skipped
         val words = wordsOf(repo, tags, "", about)
@@ -564,13 +589,13 @@ class Catalog(
             StoreEntry(
                 repo = repo, tag = tag, packageName = info.packageName, label = info.label ?: repo, description = words,
                 versionCode = info.versionCode, versionName = info.versionName.ifEmpty { tag.removePrefix("v") }, minSdk = info.minSdk,
-                apkName = chosen, iconUrl = icon, sparse = true
+                apkName = chosen, iconUrl = icon, sparse = true, sums = digest
             )
         } else {
             StoreEntry(
                 repo = repo, tag = tag, packageName = CatalogRules.placeholderPackage(repo), label = repo, description = words,
                 versionCode = 0, versionName = tag.removePrefix("v"), minSdk = 1,
-                apkName = chosen, iconUrl = icon, unread = true, sparse = true
+                apkName = chosen, iconUrl = icon, unread = true, sparse = true, sums = digest
             )
         }
         return Outcome.Found(entry)

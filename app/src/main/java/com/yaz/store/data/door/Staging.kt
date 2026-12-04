@@ -47,7 +47,8 @@ class Staging(
     private val onInstalled: (String) -> Unit = {}
 ) {
 
-    private class Staged(val entry: StoreEntry, val file: File)
+    /** [sha512]: what Fetch.checked returned, the file's SHA-512 checked against the release's SHA512SUMS.txt, or null. */
+    private class Staged(val entry: StoreEntry, val file: File, val sha512: ByteArray? = null)
 
     private val staged = ConcurrentHashMap<String, Staged>()
 
@@ -76,8 +77,8 @@ class Staging(
             return try {
                 // GrapheneOS' InstallTask.run: throwIfAppInstallationNotAllowed() before anything is downloaded (a phone that turned installs off: NONE).
                 backend.throwIfAppInstallationNotAllowed()
-                Fetch.checked(backend, entry, file)
-                staged[pkg] = Staged(entry, file)
+                val sha512 = Fetch.checked(backend, entry, file)
+                staged[pkg] = Staged(entry, file, sha512)
                 StageResult.STAGED
             } catch (e: CancellationException) {
                 file.delete()
@@ -122,7 +123,9 @@ class Staging(
                     files = listOf(item.file),
                     source = InstallOrigin.STORE,
                     silent = true,
-                    claimOwnership = true
+                    claimOwnership = true,
+                    // As the queue does: the checked SHA-512, kept by Android with the app (the kit's SessionChecksums).
+                    sha512 = item.sha512?.let { mapOf(item.file.name to it) } ?: emptyMap()
                 )
                 val asked = CompletableDeferred<Unit>()
                 val outcome: InstallState? = withTimeoutOrNull(commitTimeoutMs) {

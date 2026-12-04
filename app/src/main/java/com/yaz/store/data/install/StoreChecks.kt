@@ -2,7 +2,7 @@ package com.yaz.store.data.install
 
 // What is checked about a downloaded APK, in this order, before Android is asked to install it. Sources:
 // - The order of the update kit's Updates.stage (Modules shared/update, read in Calculator's app/src/main/java/com/yaz/calculator/core/update/Updates.kt):
-//   the file comes from our repo, its SHA-256 equals the line of the release's SHA256SUMS, and only then is it opened to see that it is this
+//   the file comes from our repo, its digest equals the line of the release's strongest sums file (SHA512SUMS, else SHA256SUMS), and only then is it opened to see that it is this
 //   app, signed alike (sameApp). A file whose sum is wrong is never opened.
 // - GrapheneOS' App Store checks the package, the version and the certificate digests of what it downloaded against its own catalogue before the
 //   session is committed (InstallTask.kt, findPackage, https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/core/InstallTask.kt).
@@ -11,21 +11,23 @@ package com.yaz.store.data.install
 // - minSdkVersion above the phone's SDK_INT is refused by the package installer (https://developer.android.com/guide/topics/manifest/uses-sdk-element).
 import com.yaz.store.core.apk.ApkInfo
 import com.yaz.store.data.catalog.StoreEntry
+import com.yaz.store.data.catalog.SumsDigest
 import com.yaz.store.data.trust.OurKeys
 
 object StoreChecks {
 
-    private val SUM = Regex("[0-9a-fA-F]{64}")
+    private val SUM = Regex("[0-9a-fA-F]+")
 
     /**
-     * The digest [sums] gives to the file named exactly [apkName]: a line of a SHA256SUMS file is the digest, whitespace, an optional '*',
-     * the name. A name that only ends like [apkName], or a line with another digest shape, never counts. Lower case, or null.
+     * The digest [sums], a sums file of [digest] (SHA512SUMS.txt or SHA256SUMS.txt), gives to the file named exactly [apkName]: a line is the
+     * digest, whitespace, an optional '*', the name. A name that only ends like [apkName], or a line with another digest shape or length,
+     * never counts. Lower case, or null.
      */
-    fun expectedSum(sums: String, apkName: String): String? {
+    fun expectedSum(sums: String, apkName: String, digest: SumsDigest = SumsDigest.SHA256): String? {
         for (raw in sums.lineSequence()) {
             val line = raw.trim()
             val cut = line.indexOfFirst { it == ' ' || it == '\t' }
-            if (cut != 64) continue
+            if (cut != digest.hexLength) continue
             val digest = line.substring(0, cut)
             // The CI runs sha256sum on "./<file>", so the real lines read "<digest>  ./<name>"; a path with more is another file.
             val name = line.substring(cut).trim().removePrefix("*").removePrefix("./")
@@ -55,5 +57,6 @@ object StoreChecks {
 
     const val SUM_MISSING = "The release's checksum file does not list this APK."
     const val SUM_WRONG = "The downloaded file does not match its checksum. It was deleted."
+    const val SUM_WEAKER = "This release is checked less strongly than the app's earlier ones. It was not installed."
     const val UNREADABLE = "The file could not be read as an app. It was deleted."
 }

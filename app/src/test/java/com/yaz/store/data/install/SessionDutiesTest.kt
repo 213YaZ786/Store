@@ -1,10 +1,21 @@
 package com.yaz.store.data.install
 
+import android.content.pm.Checksum
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import com.yaz.store.core.install.InstallOrigin
 import com.yaz.store.core.install.InstallRequest
+import android.os.Looper
+import androidx.test.core.app.ApplicationProvider
+import com.yaz.store.core.install.InstallEvent
+import com.yaz.store.core.install.InstallEvents
+import com.yaz.store.core.install.InstallState
+import com.yaz.store.core.install.Installer
+import com.yaz.store.core.install.SessionChecksums
 import com.yaz.store.core.install.SessionExtras
+import java.lang.reflect.Proxy
+import kotlinx.coroutines.runBlocking
+import org.robolectric.Shadows.shadowOf
 import com.yaz.store.core.install.SessionRegistry
 import com.yaz.store.core.install.SessionStore
 import java.io.File
@@ -66,6 +77,72 @@ class SessionDutiesTest {
     fun `below 34 the enabled setting is not asked, and a file the person opens keeps the defaults`() {
         assertFalse(SessionExtras.of(store, 33, isUpdate = true).applicationEnabledSettingPersistent)
         assertEquals(SessionExtras(null, false, null), SessionExtras.of(InstallRequest("com.yaz.alpha", files), 36, isUpdate = true))
+    }
+
+    // The installer's checksum of each file, Checksum(TYPE_WHOLE_SHA512, value) given by Session.setChecksums(name, checksums, signature)
+    // (https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/content/pm/PackageInstaller.java#L1830-L1872,
+    // https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/content/pm/Checksum.java#Checksum).
+    // The session is the platform's own Session over a proxy of its binder interface, IPackageInstallerSession, that records the call
+    // (java.lang.reflect.Proxy); Robolectric's ShadowSession has no setChecksums.
+    private val sha512 = ByteArray(64) { it.toByte() }
+
+    @Test
+    @Config(sdk = [36])
+    fun `a SHA-512 handed by the caller becomes the session's whole-file checksum of that file`() {
+        val request = InstallRequest("com.yaz.alpha", files, InstallOrigin.STORE, silent = true, sha512 = mapOf("base.apk" to sha512))
+        val checksums = SessionChecksums.of(request, 36).checksums
+        assertEquals(setOf("base.apk"), checksums.keys)
+        val checksum = checksums.getValue("base.apk").single()
+        assertEquals(Checksum.TYPE_WHOLE_SHA512, checksum.type)
+        assertTrue(checksum.value.contentEquals(sha512))
+
+        val iface = Class.forName("android.content.pm.IPackageInstallerSession")
+        val calls = mutableListOf<Array<Any?>>()
+        val binder = Proxy.newProxyInstance(iface.classLoader, arrayOf(iface)) { _, method, args ->
+            if (method.name == "setChecksums") calls += args.orEmpty().toList().toTypedArray()
+            null
+        }
+        val session = PackageInstaller.Session::class.java.getConstructor(iface).newInstance(binder)
+        SessionChecksums.of(request, 36).applyTo(session)
+        val call = calls.single()
+        assertEquals("base.apk", call[0])
+        val handed = (call[1] as Array<*>).single() as Checksum
+        assertEquals(Checksum.TYPE_WHOLE_SHA512, handed.type)
+        assertTrue(handed.value.contentEquals(sha512))
+        // No signature over the checksums.
+        assertNull(call[2])
+    }
+
+    @Test
+    @Config(sdk = [36])
+    fun `no checksum without a digest, for another file, of another length, or below API 31`() {
+        assertTrue(SessionChecksums.of(store, 36).checksums.isEmpty())
+        assertTrue(SessionChecksums.of(InstallRequest("com.yaz.alpha", files, sha512 = mapOf("other.apk" to sha512)), 36).checksums.isEmpty())
+        assertTrue(SessionChecksums.of(InstallRequest("com.yaz.alpha", files, sha512 = mapOf("base.apk" to ByteArray(32))), 36).checksums.isEmpty())
+        assertTrue(SessionChecksums.of(InstallRequest("com.yaz.alpha", files, sha512 = mapOf("base.apk" to sha512)), 30).checksums.isEmpty())
+    }
+
+    // Robolectric's session (ShadowPackageInstaller) is built over no binder, so the platform's own setChecksums
+    // (https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/content/pm/PackageInstaller.java#L1830-L1872)
+    // throws there, as a platform that refuses it would. The install still commits; Android's answer is the receiver's event, posted
+    // here as InstallResultReceiver posts it.
+    @Test
+    @Config(sdk = [36])
+    fun `a session whose setChecksums throws still commits, and the install ends as a success`() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val apk = File(app.cacheDir, "base.apk").apply { writeBytes(ByteArray(4096) { it.toByte() }) }
+        val installer = Installer(app, SessionRegistry(MapStore(), token = "now"))
+        val request = InstallRequest("com.yaz.alpha", listOf(apk), InstallOrigin.STORE, silent = true, sha512 = mapOf("base.apk" to sha512))
+        runBlocking { installer.install(request) }
+        // Committed: no failure from the refused checksum.
+        assertEquals(InstallState.Working, installer.state.value)
+        val id = app.packageManager.packageInstaller.allSessions.single().sessionId
+        // The same session's setChecksums does throw: the install above went past it.
+        val thrown = runCatching { SessionChecksums.of(request, 36).applyTo(app.packageManager.packageInstaller.openSession(id)) }.exceptionOrNull()
+        assertTrue(thrown is RuntimeException)
+        InstallEvents.post(InstallEvent(id, PackageInstaller.STATUS_SUCCESS, null, null, "com.yaz.alpha", null))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(InstallState.Done("com.yaz.alpha"), installer.state.value)
     }
 
     private class MapStore(val records: MutableMap<String, String> = mutableMapOf()) : SessionStore {

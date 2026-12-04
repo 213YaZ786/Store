@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.Checksum
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.os.Build
@@ -47,6 +48,7 @@ enum class InstallOrigin { LOCAL_FILE, STORE }
  * [claimOwnership]: ask to become the update owner, which counts on a first install only.
  * [gentle]: commit with Android's gentle update constraints (API 34, the app not in use), answered later to the receiver.
  * [unarchiveId]: the id of Android's unarchive request this install answers (API 35), null for any other install.
+ * [sha512]: the SHA-512 of a file, by its name, which the caller checked before; handed to Android with the session (SessionChecksums).
  */
 class InstallRequest(
     val packageName: String,
@@ -55,8 +57,48 @@ class InstallRequest(
     val silent: Boolean = false,
     val claimOwnership: Boolean = false,
     val gentle: Boolean = false,
-    val unarchiveId: Int? = null
+    val unarchiveId: Int? = null,
+    val sha512: Map<String, ByteArray> = emptyMap()
 )
+
+// https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/content/pm/Checksum.java#Checksum
+// https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/content/pm/PackageInstaller.java#L1830-L1872
+// (Session.setChecksums.) The installer's checksums of a session: Checksum(TYPE_WHOLE_SHA512, value) for each file written,
+// given by Session.setChecksums(name, checksums, signature) before the commit (API 31), so Android keeps the installer's checksum
+// with the app (PackageManager.requestChecksums answers it). The value is 64 bytes, a SHA-512's, Checksum's MAX_CHECKSUM_SIZE_BYTES.
+// The platform marks both deprecated as not platform enforced: the caller's own check before the install is the one enforced.
+// not ported: Checksum (Android's own class, used as it is), getType, getValue, writeToStream, readFromStream, writeToParcel
+// not ported: describeContents, newArray, createFromParcel, parcelFieldName, unparcelFieldName, __metadata (the same)
+// not ported: Checksum's other types (TYPE_WHOLE_MERKLE_ROOT_4K_SHA256 is computed by the platform itself; TYPE_WHOLE_MD5,
+// TYPE_WHOLE_SHA1, TYPE_WHOLE_SHA256 weaker; TYPE_PARTIAL_MERKLE_ROOT_1M_SHA256 and _SHA512 cover a range, not the file)
+// not ported: setChecksums' signature (null: no PKCS#7 signature over the checksums, no key of ours to sign them on the phone);
+// PackageInstaller's other methods (the session is written by Installer.install)
+data class SessionChecksums(val checksums: Map<String, List<Checksum>>) {
+
+    /** Hands each file's checksums to [session]; its files are written already. */
+    @Suppress("DEPRECATION")
+    fun applyTo(session: PackageInstaller.Session) {
+        val signature: ByteArray? = null
+        for ((name, checksums) in checksums) session.setChecksums(name, checksums, signature)
+    }
+
+    companion object {
+        /** The checksums of [request] on a phone at [sdk]: only for a file of the request, only a whole SHA-512, from API 31. */
+        @Suppress("DEPRECATION")
+        fun of(request: InstallRequest, sdk: Int): SessionChecksums {
+            val checksums = LinkedHashMap<String, List<Checksum>>()
+            if (sdk < Build.VERSION_CODES.S) return SessionChecksums(checksums)
+            for (file in request.files) {
+                val name = file.name
+                val value = request.sha512[name] ?: continue
+                // Checksum.MAX_CHECKSUM_SIZE_BYTES, hidden from apps: "sizeof(SHA512) == 64 bytes".
+                if (value.size != 64) continue
+                checksums[name] = listOf(Checksum(Checksum.TYPE_WHOLE_SHA512, value))
+            }
+            return SessionChecksums(checksums)
+        }
+    }
+}
 
 /** What a request asks of the session's parameters at one Android level; a plain value so a test can read it. */
 data class SessionChoices(val packageSource: Int?, val noUserAction: Boolean, val requestOwnership: Boolean) {
@@ -191,6 +233,14 @@ class Installer(private val context: Context, private val registry: SessionRegis
                         }
                     }
                     _state.value = InstallState.Writing(total, total)
+                    // A record for Android, not the check (the caller's ran before): a platform that refuses setChecksums
+                    // (IllegalStateException, SecurityException, any other RuntimeException, or the IOException it declares) never
+                    // stops the install. applyTo does not suspend, so no cancellation passes through here.
+                    try {
+                        SessionChecksums.of(request, Build.VERSION.SDK_INT).applyTo(session)
+                    } catch (e: Exception) {
+                        // Goes on to the commit without the checksum.
+                    }
                     val pendingIntent = PendingIntent.getBroadcast(
                         context,
                         id,

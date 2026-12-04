@@ -93,6 +93,44 @@ class CatalogSparseTest {
         assertEquals(listOf("Dialer/v1.0.0/Dialer-0.14.21.apk"), probe.asked)
     }
 
+    // A release since SHA512SUMS.txt is named by it alone; one made before answers 404 for it and is named by SHA256SUMS.txt, one more request
+    // (the sums files of the shared CI, sha512sum and sha256sum on "./<file>": GNU coreutils' format,
+    // https://github.com/213YaZ786/Store/blob/main/app/src/main/java/com/yaz/store/data/catalog/Catalog.kt#L550-L556 read strongest first).
+    @Test
+    fun `a release with SHA512SUMS is listed from it, an older one from SHA256SUMS`() {
+        val long = "b".repeat(128)
+        val fake = Fake(
+            mapOf(
+                ReleaseNet.repoListUrl() to list("Dialer", "Bare"),
+                url("Dialer", "SHA512SUMS.txt") to "$long  ./Dialer-1-debug.apk\n$long  ./Dialer-1.apk\n",
+                url("Dialer", "SHA256SUMS.txt") to sums("Dialer-1.apk"),
+                url("Bare", "SHA256SUMS.txt") to sums("Bare-1.apk")
+            ),
+            mapOf("Dialer" to "v1.0.0", "Bare" to "v1.0.0")
+        )
+        val entries = load(fake, Probed()).entries.associateBy { it.repo }
+        val dialer = entries.getValue("Dialer")
+        assertEquals(SumsDigest.SHA512, dialer.sums)
+        assertEquals("Dialer-1.apk", dialer.apkName)
+        assertEquals(url("Dialer", "SHA512SUMS.txt"), dialer.sumsUrl)
+        val bare = entries.getValue("Bare")
+        assertEquals(SumsDigest.SHA256, bare.sums)
+        assertEquals("Bare-1.apk", bare.apkName)
+        assertEquals(url("Bare", "SHA256SUMS.txt"), bare.sumsUrl)
+        // Dialer's SHA256SUMS.txt is never asked; Bare asks for both, SHA-512's first.
+        assertFalse(url("Dialer", "SHA256SUMS.txt") in fake.asked)
+        assertEquals(listOf(url("Bare", "SHA512SUMS.txt"), url("Bare", "SHA256SUMS.txt")), fake.asked.filter { "/Bare/" in it && "SUMS" in it })
+        // A release with neither file is no app.
+        val none = Fake(mapOf(ReleaseNet.repoListUrl() to list("Empty")), mapOf("Empty" to "v1.0.0"))
+        assertTrue(load(none, Probed()).entries.isEmpty())
+    }
+
+    @Test
+    fun `the apk names of a SHA512SUMS file are read as a SHA256SUMS file's, a line of another length skipped`() {
+        val text = "${"c".repeat(128)}  ./A-1.apk\n${"c".repeat(96)}  ./B-1.apk\n${"c".repeat(64)}  ./C-1.apk\n"
+        assertEquals(listOf("A-1.apk", "C-1.apk"), CatalogRules.apkNames(text))
+    }
+
     // Canned answers in the shape of GitHub's list repositories for a user, "description" a string or absent
     // (https://docs.github.com/en/rest/repos/repos#list-repositories-for-a-user).
     @Test

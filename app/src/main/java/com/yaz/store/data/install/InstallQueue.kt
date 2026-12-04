@@ -33,6 +33,7 @@ import com.yaz.store.core.install.UserRestrictionException
 import com.yaz.store.data.catalog.AppState
 import com.yaz.store.data.catalog.AppStatus
 import com.yaz.store.data.catalog.StoreEntry
+import com.yaz.store.data.catalog.SumsDigest
 import com.yaz.store.data.net.NetError
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -91,6 +92,20 @@ interface InstallBackend {
 
     /** SHA256SUMS.txt of the release [tag] of [repo]. Throws NetError. */
     fun sums(repo: String, tag: String): String
+
+    // https://github.com/213YaZ786/Store/blob/main/app/src/main/java/com/yaz/store/data/catalog/Catalog.kt#L550-L556
+    // The sums file of [digest] of the release [tag] of [repo], read as fromApk reads it; NetError NOT_FOUND when the release has none.
+    // By default a release made before SHA512SUMS.txt: SHA256SUMS.txt alone.
+    fun sums(repo: String, tag: String, digest: SumsDigest): String =
+        if (digest == SumsDigest.SHA256) sums(repo, tag) else throw NetError(NetError.Kind.NOT_FOUND, message = digest.file)
+
+    // https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/core/PackageStates.kt#L396-L436
+    // A choice kept per app by its name across launches, as GrapheneOS keeps a release channel: here the strongest digest an APK of the
+    // repo [name] was checked with (StoreBackend keeps it in its prefs). By default nothing is kept.
+    // not ported: setPreferredChannelOverride, maybeGetReleaseChannelOverride (taken as setStrongestSums and maybeGetStrongestSums)
+    fun setStrongestSums(name: String, ch: SumsDigest) = Unit
+
+    fun maybeGetStrongestSums(name: String): SumsDigest? = null
 
     /** Downloads [apkName] of the release into [into]; [beforeRead] runs before each read and may throw to stop. Throws NetError. Called by several entries at once. */
     fun download(repo: String, tag: String, apkName: String, into: File, onProgress: (done: Long, total: Long) -> Unit, beforeRead: () -> Unit)
@@ -248,7 +263,7 @@ class InstallQueue(
         } catch (e: Refused) {
             // The check's own words go to the details; a file that is not the release's (its sum missing or another) says so in one line.
             // Any other check's sentences go to the details too, the row keeps the default plain line.
-            val why = if (e.why == StoreChecks.SUM_MISSING || e.why == StoreChecks.SUM_WRONG) NOT_THE_RELEASES else FAILED_DEFAULT
+            val why = if (e.why == StoreChecks.SUM_MISSING || e.why == StoreChecks.SUM_WRONG || e.why == StoreChecks.SUM_WEAKER) NOT_THE_RELEASES else FAILED_DEFAULT
             end = { it.copy(step = JobStep.FAILED, why = why, detail = e.why.takeIf { it != why }, confirm = null) }
         } catch (e: UserRestrictionException) {
             // Never an exception's message as the line: the default plain line, the exception's text only in the copied details.
@@ -280,7 +295,7 @@ class InstallQueue(
         change(serial) { it.copy(step = JobStep.DOWNLOADING, progress = 0f) }
         // 1 and 2: the sum, the file, the sum of the file, the isolated inspector and the checks (Fetch.checked, shared with the door's staging).
         // Every entry does this at the same time as the others.
-        Fetch.checked(
+        val sha512 = Fetch.checked(
             backend, entry, file,
             onProgress = { done, total ->
                 change(serial) { it.copy(progress = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f, bytesDone = done, bytesTotal = total) }
@@ -305,7 +320,9 @@ class InstallQueue(
                 claimOwnership = true,
                 // Out of sight, an update waits for Android's gentle constraints; never Store's own (Accrescent commits its self update normally).
                 gentle = job.background && isUpdate && name != ownPackage,
-                unarchiveId = job.unarchiveId
+                unarchiveId = job.unarchiveId,
+                // The SHA-512 checked against the release's SHA512SUMS.txt, kept by Android with the app (the kit's SessionChecksums).
+                sha512 = if (sha512 != null) mapOf(file.name to sha512) else emptyMap()
             )
             val result = try {
                 backend.install(request) { state ->

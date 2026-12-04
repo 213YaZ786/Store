@@ -9,7 +9,9 @@ import com.yaz.store.data.catalog.AppState
 import com.yaz.store.data.catalog.AppStatus
 import com.yaz.store.data.catalog.InstalledFacts
 import com.yaz.store.data.catalog.StoreEntry
+import com.yaz.store.data.catalog.SumsDigest
 import com.yaz.store.data.install.InstallBackend
+import com.yaz.store.data.net.NetError
 import com.yaz.store.data.net.ReleaseNet
 import com.yaz.store.data.trust.OurKeys
 import java.io.File
@@ -80,6 +82,15 @@ class DoorTest {
         var installOutcome: suspend (InstallRequest, (InstallState) -> Unit) -> InstallState = { _, _ -> InstallState.Done(pkg) }
 
         override fun sums(repo: String, tag: String) = sums
+
+        // The release's SHA512SUMS.txt when set, a 404 otherwise, as Catalog.fromApk reads it
+        // (https://github.com/213YaZ786/Store/blob/main/app/src/main/java/com/yaz/store/data/catalog/Catalog.kt#L550-L556).
+        var sums512: String? = null
+
+        override fun sums(repo: String, tag: String, digest: SumsDigest): String = when (digest) {
+            SumsDigest.SHA512 -> sums512 ?: throw NetError(NetError.Kind.NOT_FOUND, message = "404")
+            SumsDigest.SHA256 -> sums(repo, tag)
+        }
 
         override fun download(repo: String, tag: String, apkName: String, into: File, onProgress: (done: Long, total: Long) -> Unit, beforeRead: () -> Unit) {
             downloads.incrementAndGet()
@@ -154,6 +165,21 @@ class DoorTest {
         assertEquals(1, backend.installs.size)
     }
 
+    // The queue's way (InstallQueue's request): the SHA-512 Fetch.checked returned rides with the door's install too, for the staged
+    // file by its name; the sums file read as Catalog.fromApk reads it
+    // (https://github.com/213YaZ786/Store/blob/main/app/src/main/java/com/yaz/store/data/catalog/Catalog.kt#L550-L556).
+    @Test
+    fun `a staged update checked with SHA-512 hands that SHA-512 to the session at left`() {
+        val sha512 = java.security.MessageDigest.getInstance("SHA-512").digest(bytes)
+        backend.sums512 = "${sha512.joinToString("") { "%02x".format(it) }}  ./Calculator.apk\n"
+        assertEquals(Door.STAGED, door.handle("opened", pkg))
+        assertEquals(Door.INSTALLED, door.handle("left", pkg))
+        val request = backend.installs.single()
+        val file = request.files.single()
+        assertEquals(setOf(file.name), request.sha512.keys)
+        assertTrue(request.sha512.getValue(file.name).contentEquals(sha512))
+    }
+
     @Test
     fun `an app that Store does not hold yet is left for Home, nothing is downloaded`() {
         handOver = true
@@ -222,6 +248,8 @@ class DoorTest {
         val failing = object : InstallBackend by backend {
             override fun sums(repo: String, tag: String): String =
                 throw com.yaz.store.data.net.NetError(com.yaz.store.data.net.NetError.Kind.OFFLINE, message = "offline")
+            // Delegation forwards this one to the honest backend: every sums file fails alike.
+            override fun sums(repo: String, tag: String, digest: com.yaz.store.data.catalog.SumsDigest): String = sums(repo, tag)
         }
         val offline = Door(
             DoorGuard({ setOf(ours) }, { false }, false), Staging(failing, dir, installedVersion = { installed }), load = { listOf(entry()) },

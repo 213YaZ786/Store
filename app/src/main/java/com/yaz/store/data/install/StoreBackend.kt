@@ -7,6 +7,7 @@ package com.yaz.store.data.install
 // https://android.googlesource.com/platform/development/+/refs/heads/main/samples/ApiDemos/src/com/example/android/apis/content/InstallApkSessionApi.java).
 import android.app.job.JobInfo
 import android.os.Build
+import androidx.core.content.edit
 import com.yaz.store.R
 import com.yaz.store.core.apk.ApkInfo
 import com.yaz.store.core.apk.ApkInspector
@@ -16,6 +17,7 @@ import com.yaz.store.core.install.Installer
 import com.yaz.store.core.install.UserRestrictionException
 import com.yaz.store.core.install.isAppInstallationAllowed
 import com.yaz.store.data.catalog.Installed
+import com.yaz.store.data.catalog.SumsDigest
 import com.yaz.store.data.net.NetError
 import com.yaz.store.data.net.ReleaseNet
 import com.yaz.store.data.settings.NETWORK_ANY
@@ -39,7 +41,30 @@ class StoreBackend(
 
     override val sdk: Int get() = Build.VERSION.SDK_INT
 
-    override fun sums(repo: String, tag: String): String = net.getJson(ReleaseNet.downloadUrl(repo, tag, "SHA256SUMS.txt"))
+    override fun sums(repo: String, tag: String): String = sums(repo, tag, SumsDigest.SHA256)
+
+    override fun sums(repo: String, tag: String, digest: SumsDigest): String = net.getJson(ReleaseNet.downloadUrl(repo, tag, digest.file))
+
+    // https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/core/PackageStates.kt#L374-L436
+    // GrapheneOS keeps each package's release channel in shared prefs, by name (putString of the enum's name, read back with getString
+    // and valueOf); here the strongest digest a repo's APK was checked with, committed before the install goes on.
+    // not ported: setPreferredChannelOverride, maybeGetReleaseChannelOverride (taken as setStrongestSums and maybeGetStrongestSums: no
+    // group of packages, no listeners, no outdated count), defaultReleaseChannel and its listener (one kind of value, no default to follow)
+    private val prefs = context.getSharedPreferences("sums_digest", android.content.Context.MODE_PRIVATE)
+
+    override fun setStrongestSums(name: String, ch: SumsDigest) {
+        prefs.edit(commit = true) {
+            putString(name, ch.name)
+        }
+    }
+
+    override fun maybeGetStrongestSums(name: String): SumsDigest? {
+        val ch = prefs.getString(name, null)
+        if (ch != null) {
+            return SumsDigest.valueOf(ch)
+        }
+        return null
+    }
 
     // https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/autoupdate/AutoUpdatePrefs.kt#getAutoUpdateJobNetworkTypePref
     // The stored choice, read at each download.

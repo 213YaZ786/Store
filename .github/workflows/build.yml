@@ -98,8 +98,10 @@ jobs:
         run: |
           mkdir -p release
           cp app/build/outputs/apk/release/app-release-unsigned.apk "release/Store-$VERSION.apk"
-          ( cd release && sha256sum ./*.apk > SHA256SUMS.txt )
-          cat release/SHA256SUMS.txt
+          # SHA-512 is the sum Store and the apps check; SHA256SUMS.txt stays
+          # for the installs made before, which read only that file.
+          ( cd release && sha512sum ./*.apk > SHA512SUMS.txt && sha256sum ./*.apk > SHA256SUMS.txt )
+          cat release/SHA512SUMS.txt release/SHA256SUMS.txt
 
       # The app declares a handful of permissions and depends on libraries
       # that declare a few of their own, WorkManager above all. Allowed: the
@@ -151,19 +153,20 @@ jobs:
           fi
           echo "not debuggable"
 
-      # The run page shows the version, each file's size and SHA-256.
+      # The run page shows the version, each file's size, SHA-512 and SHA-256.
       - name: Write the summary
         run: |
           {
             echo "## Store $VERSION (versionCode $CODE), unsigned"
             echo
-            echo "| File | Size | SHA-256 |"
-            echo "| --- | --- | --- |"
+            echo "| File | Size | SHA-512 | SHA-256 |"
+            echo "| --- | --- | --- | --- |"
             for apk in release/*.apk
             do
               size="$(du -h "$apk" | cut -f1)"
+              sum512="$(sha512sum "$apk" | cut -d' ' -f1)"
               sum="$(sha256sum "$apk" | cut -d' ' -f1)"
-              echo "| $(basename "$apk") | $size | \`$sum\` |"
+              echo "| $(basename "$apk") | $size | \`$sum512\` | \`$sum\` |"
             done
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -318,15 +321,17 @@ jobs:
           category: "/language:java-kotlin"
 
       # No ABI splits: Store ships no native code of its own. A release holds
-      # the signed APK and SHA256SUMS.txt; the app's words and icon stay in
-      # fastlane/metadata/android, where a store reads them.
+      # the signed APK, SHA512SUMS.txt and SHA256SUMS.txt (the old file for
+      # the installs made before, which read only it); the app's words and
+      # icon stay in fastlane/metadata/android, where a store reads them.
       - name: Name the file and note its fingerprint
         if: ${{ steps.signing.outputs.ready == 'true' }}
         run: |
           mkdir -p release
           cp app/build/outputs/apk/release/app-release.apk "release/Store-$VERSION.apk"
-          ( cd release && sha256sum ./*.apk > SHA256SUMS.txt )
-          cat release/SHA256SUMS.txt
+          ( cd release && sha512sum ./*.apk > SHA512SUMS.txt && sha256sum ./*.apk > SHA256SUMS.txt )
+          cat release/SHA512SUMS.txt release/SHA256SUMS.txt
+          echo "APK_SHA512=$(sha512sum "release/Store-$VERSION.apk" | awk '{ print $1 }')" >> "$GITHUB_ENV"
           echo "APK_SHA256=$(sha256sum "release/Store-$VERSION.apk" | awk '{ print $1 }')" >> "$GITHUB_ENV"
 
       # The allowed permissions: the list below, plus the app's own manifest.
@@ -394,20 +399,21 @@ jobs:
           fi
           echo "CERT_SHA256=$CERT_SHA256" >> "$GITHUB_ENV"
 
-      # The run page shows the version, each file's size and SHA-256.
+      # The run page shows the version, each file's size, SHA-512 and SHA-256.
       - name: Write the summary
         if: ${{ steps.signing.outputs.ready == 'true' }}
         run: |
           {
             echo "## Store $VERSION (versionCode $CODE)"
             echo
-            echo "| File | Size | SHA-256 |"
-            echo "| --- | --- | --- |"
+            echo "| File | Size | SHA-512 | SHA-256 |"
+            echo "| --- | --- | --- | --- |"
             for apk in release/*.apk
             do
               size="$(du -h "$apk" | cut -f1)"
+              sum512="$(sha512sum "$apk" | cut -d' ' -f1)"
               sum="$(sha256sum "$apk" | cut -d' ' -f1)"
-              echo "| $(basename "$apk") | $size | \`$sum\` |"
+              echo "| $(basename "$apk") | $size | \`$sum512\` | \`$sum\` |"
             done
             echo
             echo "Signing certificate SHA-256 \`$CERT_SHA256\`"
@@ -457,6 +463,7 @@ jobs:
             echo
             echo '```'
             echo "Check the file"
+            echo "SHA-512 $APK_SHA512 $FILE"
             echo "SHA-256 $APK_SHA256 $FILE"
             echo "Signing certificate SHA-256 $CERT_SHA256"
             echo "gh attestation verify $FILE -R $GITHUB_REPOSITORY"

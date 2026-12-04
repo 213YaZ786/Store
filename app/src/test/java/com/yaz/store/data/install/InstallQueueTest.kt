@@ -18,10 +18,12 @@ import com.yaz.store.core.install.InstallState
 import com.yaz.store.data.catalog.AppState
 import com.yaz.store.data.catalog.AppStatus
 import com.yaz.store.data.catalog.StoreEntry
+import com.yaz.store.data.catalog.SumsDigest
 import com.yaz.store.data.net.NetError
 import com.yaz.store.data.net.ReleaseNet
 import com.yaz.store.data.trust.OurKeys
 import java.io.File
+import java.security.MessageDigest
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -69,6 +71,8 @@ class InstallQueueTest {
         val f = File.createTempFile("sum", ".apk").apply { writeBytes(bytes) }
         ReleaseNet.sha256(f).also { f.delete() }
     }
+    private val goodSha512 = MessageDigest.getInstance("SHA-512").digest(bytes)
+    private val goodSum512 = goodSha512.joinToString("") { "%02x".format(it) }
 
     private lateinit var dir: File
     private lateinit var scope: CoroutineScope
@@ -112,6 +116,30 @@ class InstallQueueTest {
             sumsError?.let { throw it }
             return sumsFor(repo)
         }
+
+        // The release's sums files as Catalog.fromApk reads them, a 404 for one the release lacks
+        // (https://github.com/213YaZ786/Store/blob/main/app/src/main/java/com/yaz/store/data/catalog/Catalog.kt#L550-L556), and the
+        // strongest digest kept per repo as StoreBackend keeps it, after GrapheneOS' per-package prefs
+        // (https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/core/PackageStates.kt#L374-L436), in a map.
+        /** SHA512SUMS.txt of a repo, null for a release made before it (404); every sums file asked is listed. */
+        var sums512For: (String) -> String? = { null }
+        val sumsAsked: MutableList<String> = Collections.synchronizedList(mutableListOf())
+        /** What setStrongestSums kept, by repo. */
+        val strongest = ConcurrentHashMap<String, SumsDigest>()
+
+        override fun sums(repo: String, tag: String, digest: SumsDigest): String {
+            sumsAsked += "$repo/${digest.file}"
+            return when (digest) {
+                SumsDigest.SHA512 -> sums512For(repo) ?: throw NetError(NetError.Kind.NOT_FOUND, message = "404")
+                SumsDigest.SHA256 -> sums(repo, tag)
+            }
+        }
+
+        override fun setStrongestSums(name: String, ch: SumsDigest) {
+            strongest[name] = ch
+        }
+
+        override fun maybeGetStrongestSums(name: String): SumsDigest? = strongest[name]
 
         override fun download(repo: String, tag: String, apkName: String, into: File, onProgress: (done: Long, total: Long) -> Unit, beforeRead: () -> Unit) {
             val now = concurrent.incrementAndGet()
@@ -240,6 +268,94 @@ class InstallQueueTest {
         assertEquals(StoreChecks.SUM_MISSING, job("com.yaz.alpha")!!.detail)
         assertEquals(0, backend.inspected.get())
         noFilesLeft()
+    }
+
+    // The sums files of a release read strongest first, as Catalog.fromApk reads them
+    // (https://github.com/213YaZ786/Store/blob/main/app/src/main/java/com/yaz/store/data/catalog/Catalog.kt#L550-L556), and the strongest
+    // digest kept per repo in shared prefs, after GrapheneOS' per-package prefs
+    // (https://github.com/GrapheneOS/AppStore/blob/main/app/src/main/java/app/grapheneos/apps/core/PackageStates.kt#L374-L436).
+    @Test
+    fun `a release with both sums files is checked with SHA-512, and Android is handed that SHA-512`() {
+        backend.sums512For = { repo -> "$goodSum512  ./com.yaz.$repo.apk\n" }
+        queue.enqueue(entry("com.yaz.alpha"))
+        settled("com.yaz.alpha")
+        assertEquals(JobStep.DONE, job("com.yaz.alpha")!!.step)
+        // The SHA-256 file is never asked once the SHA-512 one is there.
+        assertEquals(listOf("alpha/SHA512SUMS.txt"), backend.sumsAsked.toList())
+        val request = backend.installs.single()
+        val file = request.files.single()
+        assertEquals(setOf(file.name), request.sha512.keys)
+        assertTrue(request.sha512.getValue(file.name).contentEquals(goodSha512))
+        assertEquals(SumsDigest.SHA512, backend.strongest["alpha"])
+        noFilesLeft()
+    }
+
+    @Test
+    fun `a release with SHA256SUMS alone still installs, with no checksum handed to Android`() {
+        queue.enqueue(entry("com.yaz.alpha"))
+        settled("com.yaz.alpha")
+        assertEquals(JobStep.DONE, job("com.yaz.alpha")!!.step)
+        assertEquals(listOf("alpha/SHA512SUMS.txt", "alpha/SHA256SUMS.txt"), backend.sumsAsked.toList())
+        assertTrue(backend.installs.single().sha512.isEmpty())
+        assertEquals(SumsDigest.SHA256, backend.strongest["alpha"])
+        noFilesLeft()
+    }
+
+    @Test
+    fun `a wrong SHA-512 refuses even when the SHA-256 line matches`() {
+        backend.sums512For = { repo -> "${"0".repeat(128)}  ./com.yaz.$repo.apk\n" }
+        queue.enqueue(entry("com.yaz.alpha"))
+        settled("com.yaz.alpha")
+        val job = job("com.yaz.alpha")!!
+        assertEquals(JobStep.FAILED, job.step)
+        assertEquals("The file was not the release's", job.why)
+        assertEquals(StoreChecks.SUM_WRONG, job.detail)
+        assertEquals(0, backend.inspected.get())
+        assertTrue(backend.installs.isEmpty())
+        assertNull(backend.strongest["alpha"])
+        noFilesLeft()
+    }
+
+    @Test
+    fun `a SHA-256 line in a SHA512SUMS file is not a SHA-512`() {
+        backend.sums512For = { repo -> "$goodSum  ./com.yaz.$repo.apk\n" }
+        queue.enqueue(entry("com.yaz.alpha"))
+        settled("com.yaz.alpha")
+        assertEquals(StoreChecks.SUM_MISSING, job("com.yaz.alpha")!!.detail)
+        assertTrue(backend.installs.isEmpty())
+        noFilesLeft()
+    }
+
+    @Test
+    fun `a release that lost its SHA-512 file after an app had it is refused before any download`() {
+        backend.strongest["alpha"] = SumsDigest.SHA512
+        queue.enqueue(entry("com.yaz.alpha"))
+        settled("com.yaz.alpha")
+        val job = job("com.yaz.alpha")!!
+        assertEquals(JobStep.FAILED, job.step)
+        assertEquals("The file was not the release's", job.why)
+        assertEquals(StoreChecks.SUM_WEAKER, job.detail)
+        assertEquals(0, backend.inspected.get())
+        assertTrue(backend.installs.isEmpty())
+        assertEquals(SumsDigest.SHA512, backend.strongest["alpha"])
+        // Another app, never checked with SHA-512, still installs from SHA256SUMS.txt.
+        queue.enqueue(entry("com.yaz.beta"))
+        settled("com.yaz.beta")
+        assertEquals(JobStep.DONE, job("com.yaz.beta")!!.step)
+        noFilesLeft()
+    }
+
+    @Test
+    fun `the strongest digest is kept across launches in Store's prefs, by repo`() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val registry = com.yaz.store.core.install.SessionRegistry(com.yaz.store.core.install.PrefsSessionStore(app))
+        val first = StoreBackend(app, ReleaseNet(temp.newFolder()), com.yaz.store.core.apk.ApkInspector(app), com.yaz.store.core.install.Installer(app, registry))
+        assertNull(first.maybeGetStrongestSums("Alpha"))
+        first.setStrongestSums("Alpha", SumsDigest.SHA512)
+        // A new backend, as after a restart, reads what the first one committed.
+        val second = StoreBackend(app, ReleaseNet(temp.newFolder()), com.yaz.store.core.apk.ApkInspector(app), com.yaz.store.core.install.Installer(app, registry))
+        assertEquals(SumsDigest.SHA512, second.maybeGetStrongestSums("Alpha"))
+        assertNull(second.maybeGetStrongestSums("Beta"))
     }
 
     @Test
