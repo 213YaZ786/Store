@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.ENFORCE_UPDATE_OWNERSHIP" />
     <!-- Uninstall an app when the user asks. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- Whether the network is metered or roaming, before a download. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- The note while an update downloads and after one is installed. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Keep a download going, with its progress, when the app is left. -->

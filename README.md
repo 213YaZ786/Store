@@ -33,6 +33,7 @@ Each release gives the file's SHA-256 and the SHA-256 of the certificate that si
 ## Permissions
 
 - Internet: GitHub only.
+- Network state: whether the connection is metered or roaming, before a download.
 - Install, update and delete apps: what Store is for.
 - Notifications: a confirmation Android needs, a failure, a finished update.
 - Advanced Protection: whether it is on, to say why Android blocks installs.

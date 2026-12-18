@@ -11,6 +11,7 @@ package com.yaz.store.data.install
 // Changes: the receiver of the source is the queue's flow, read by InstallService while the queue runs (nothing new runs in the background); the
 // action the source launches when the app is back is Android's confirmation screen, which ConfirmWhileInFront (feature/home/HomeScreen.kt) starts
 // from the entry still in CONFIRM, so launching an action here is only withdrawing its notification.
+import android.Manifest
 import android.app.Activity
 import android.app.Application
 import android.app.Notification
@@ -20,10 +21,12 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.ArraySet
+import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.yaz.store.MainActivity
@@ -201,7 +204,11 @@ internal object ConfirmNotices {
                 action.notificationId = generateId()
             }
             val manager = NotificationManagerCompat.from(appContext)
-            if (manager.areNotificationsEnabled()) runCatching { manager.notify(action.notificationId, notification()) }
+            // https://raw.githubusercontent.com/android/snippets/main/compose/snippets/src/main/java/com/example/compose/snippets/notifications/NotificationsSnippets.kt#showNotification
+            // not ported: ActivityCompat#requestPermissions TODO (platform: no activity to ask from)
+            if (manager.areNotificationsEnabled() &&
+                ActivityCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            ) runCatching { manager.notify(action.notificationId, notification()) }
         }, 300L)
     }
 
@@ -300,7 +307,11 @@ internal object UpdatedNotices {
         builder(context, CH_AUTO_UPDATE_UPDATED_PACKAGES).run {
             setContentTitle(context.getString(R.string.notice_updated, pkgLabel))
             setContentText(versionName)
-            runCatching { manager.notify(pkgName, ID_UPDATED, build()) }
+            // https://raw.githubusercontent.com/android/snippets/main/compose/snippets/src/main/java/com/example/compose/snippets/notifications/NotificationsSnippets.kt#showNotification
+            // not ported: ActivityCompat#requestPermissions TODO (platform: no activity to ask from)
+            if (ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+                runCatching { manager.notify(pkgName, ID_UPDATED, build()) }
+            }
         }
         showSummary(context)
     }
@@ -320,7 +331,11 @@ internal object UpdatedNotices {
             setContentTitle(title)
             setStyle(style)
             setGroupSummary(true)
-            runCatching { manager.notify(SUMMARY_ID, build()) }
+            // https://raw.githubusercontent.com/android/snippets/main/compose/snippets/src/main/java/com/example/compose/snippets/notifications/NotificationsSnippets.kt#showNotification
+            // not ported: ActivityCompat#requestPermissions TODO (platform: no activity to ask from)
+            if (ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+                runCatching { manager.notify(SUMMARY_ID, build()) }
+            }
         }
     }
 

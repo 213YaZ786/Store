@@ -11,6 +11,7 @@ package com.yaz.store.data.update
 // RECEIVE_BOOT_COMPLETED, which Store does not ask for (https://developer.android.com/reference/android/app/job/JobInfo.Builder#setPersisted(boolean)):
 // after a restart of the phone the job is scheduled again the first time Store opens (StoreApplication); the check is Catalog.load and
 // Installed.statuses, the screens' own; only the notification is new.
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -21,6 +22,8 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.yaz.store.MainActivity
@@ -106,6 +109,9 @@ object UpdateNotice {
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .build()
+        // https://raw.githubusercontent.com/android/snippets/main/compose/snippets/src/main/java/com/example/compose/snippets/notifications/NotificationsSnippets.kt#showNotification
+        // not ported: ActivityCompat#requestPermissions TODO (platform: no activity to ask from)
+        if (ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         runCatching { manager.notify(ID, notification) }
     }
 }

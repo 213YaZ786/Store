@@ -105,7 +105,13 @@ object Installed {
         val flags = PackageManager.GET_SIGNING_CERTIFICATES.toLong() or
             (if (archived && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) PackageManager.MATCH_ARCHIVED_PACKAGES else 0L)
         val info = try {
-            pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(flags))
+            // PackageInfoFlags is API 33: below it the int form, the same flags (MATCH_ARCHIVED_PACKAGES, API 35, is never set there).
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(flags))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(packageName, flags.toInt())
+            }
         } catch (e: PackageManager.NameNotFoundException) {
             return null
         }
