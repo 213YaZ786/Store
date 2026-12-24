@@ -86,6 +86,7 @@ import com.yaz.store.ui.component.FloatingTop
 import com.yaz.store.ui.component.PageGutter
 import com.yaz.store.ui.component.entrancePop
 import com.yaz.store.ui.component.navigationBarBottom
+import com.yaz.store.ui.glass.LocalGlass
 import java.util.Date
 import java.util.Locale
 
@@ -385,14 +386,14 @@ internal fun PageProgress(job: InstallJob, modifier: Modifier = Modifier) {
             LinearWavyProgress(
                 progress = { job.progress.coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth().height(14.dp),
-                color = MaterialTheme.colorScheme.primary,
+                color = LocalGlass.current?.headingTint ?: MaterialTheme.colorScheme.primary,
                 stroke = thick,
                 trackStroke = thick
             )
         } else {
             LinearWavyProgress(
                 modifier = Modifier.fillMaxWidth().height(14.dp),
-                color = MaterialTheme.colorScheme.primary,
+                color = LocalGlass.current?.headingTint ?: MaterialTheme.colorScheme.primary,
                 stroke = thick,
                 trackStroke = thick
             )

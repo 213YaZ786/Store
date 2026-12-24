@@ -134,7 +134,13 @@ fun BannerAction(
             modifier = if (glass == null) Modifier else Modifier.glassZone(CircleShape, glass, lens = 1f)
         ) {
             Box(Modifier.size(BannerActionSize), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = label, tint = if (glass == null) tint.takeOrElse { MaterialTheme.colorScheme.onSecondaryContainer } else tint.takeOrElse { MaterialTheme.colorScheme.primary }, modifier = Modifier.size(22.dp))
+                // In glass, the icon by its ratio against the zone's tint over the ground (readableOver, point 169).
+                val sign = if (glass == null) {
+                    tint.takeOrElse { MaterialTheme.colorScheme.onSecondaryContainer }
+                } else {
+                    readableOver(washedGround(glass.ground, glass.zoneTint), tint.takeOrElse { MaterialTheme.colorScheme.primary }, MaterialTheme.colorScheme.onSurface, SIGN_CONTRAST)
+                }
+                Icon(icon, contentDescription = label, tint = sign, modifier = Modifier.size(22.dp))
             }
         }
     }

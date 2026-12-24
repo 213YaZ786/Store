@@ -42,7 +42,7 @@ jobs:
           echo "GRADLE_VERSION=$GRADLE_VERSION" >> "$GITHUB_ENV"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
         with:
           gradle-version: ${{ env.GRADLE_VERSION }}
 
@@ -54,7 +54,7 @@ jobs:
 
       - name: Run the scanner
         id: scan
-        uses: google/osv-scanner-action/osv-scanner-action@0e457b42d0120153c352875e9b758b1e5c58c7e5 # v2.7.1
+        uses: google/osv-scanner-action/osv-scanner-action@d3c1414ded37de590f207572e37a7d180f1d0ef7 # v2.7.1
         env:
           GOTOOLCHAIN: auto
         with:

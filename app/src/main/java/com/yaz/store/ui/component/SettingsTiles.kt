@@ -1,6 +1,7 @@
 package com.yaz.store.ui.component
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,6 +28,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -38,11 +41,19 @@ import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
@@ -61,7 +72,11 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntSize
+import com.yaz.store.ui.glass.LocalGlass
 import androidx.compose.ui.unit.TextUnit
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 // Settings as tiles, the one look of every app (SMS's, 2026-10-28; Dialer's iconTint). Each app lists its
 // SettingsSection values, its tiles, and puts them in FloatingFrame with SettingsListDetail on a wide window
@@ -232,28 +247,66 @@ private fun SectionListRow(section: SettingsSection, index: Int, count: Int, sel
  * appears under a header
  * (https://github.com/androidx/androidx/blob/androidx-main/compose/animation/animation/src/commonMain/kotlin/androidx/compose/animation/AnimatedVisibility.kt,
  * https://developer.android.com/develop/ui/compose/animation/composables-modifiers#animatedvisibility).
+ * The fold and the unfold read the theme's motion scheme (MotionScheme.expressive() in every app's theme): the height on its
+ * defaultSpatialSpec, the fade on its defaultEffectsSpec, so a section folding while another unfolds move on one spring.
+ * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+ * not ported: MotionScheme's standard(), fast and slow specs (the theme is expressive; the tiles' block is neither a small part nor slow)
+ *
+ * A section opened under an open one: the one above folds, so the tapped heading rides up, out from under the
+ * finger. Once the unfold has finished (its MutableTransitionState's targetState and isIdle, the sample's signal for
+ * an animation that follows an enter), the opened heading and its first tiles are brought back into the page's view
+ * through Compose's own door: a BringIntoViewRequester on the section and bringIntoView with a Rect, the page's
+ * verticalScroll scrolling the least it can, following the fold while it still moves. The Rect starts [padding]'s top
+ * above the heading, so the heading lands under the floating header, never behind it, and is no taller than the window
+ * less that room twice, so it always fits.
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/relocation/BringIntoViewRequester.kt#BringIntoViewRequester
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/samples/src/main/java/androidx/compose/foundation/samples/BringIntoViewSamples.kt#BringPartOfComposableIntoViewSample
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/samples/src/main/java/androidx/compose/animation/samples/AnimatedVisibilitySamples.kt#AnimateMainContent
+ * not ported: bringIntoView, BringIntoViewRequesterImpl, BringIntoViewRequesterElement, BringIntoViewRequesterNode (platform: used from Compose foundation itself)
+ * not ported: BringPartOfComposableIntoViewSample, AnimateMainContent (in ui/component/SettingsTiles.kt#SettingsFoldedSections)
  */
 @Composable
 fun SettingsFoldedSections(
     sections: List<SettingsSection>,
     open: SettingsSection?,
     onOpen: (SettingsSection?) -> Unit,
+    padding: PaddingValues = PaddingValues(),
     tilesOf: @Composable (SettingsSection) -> Unit
 ) {
+    val motionScheme = MaterialTheme.motionScheme
+    val coroutineScope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val windowHeight = LocalWindowInfo.current.containerSize.height
     Column {
         sections.forEachIndexed { index, which ->
             val expanded = which == open
-            // The rows are a segmented list: SegmentedGap above every row but the first (SegmentedShapes.kt).
-            Box(Modifier.padding(start = 16.dp, end = 16.dp, top = if (index > 0) SegmentedGap else 0.dp)) {
-                SectionListRow(which, index, sections.size, selected = expanded, expanded = expanded) { onOpen(if (expanded) null else which) }
-            }
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
-            ) {
-                // Room around the grid so the tiles' soft shadows are not cut while it slides.
-                Column(Modifier.padding(top = 8.dp, bottom = 12.dp)) { tilesOf(which) }
+            val bringIntoViewRequester = remember { BringIntoViewRequester() }
+            val mainContentVisible = remember { MutableTransitionState(expanded) }.apply { targetState = expanded }
+            var size by remember { mutableStateOf(IntSize.Zero) }
+            Column(Modifier.bringIntoViewRequester(bringIntoViewRequester).onSizeChanged { size = it }) {
+                // The rows are a segmented list: SegmentedGap above every row but the first (SegmentedShapes.kt).
+                Box(Modifier.padding(start = 16.dp, end = 16.dp, top = if (index > 0) SegmentedGap else 0.dp)) {
+                    SectionListRow(which, index, sections.size, selected = expanded, expanded = expanded) {
+                        onOpen(if (expanded) null else which)
+                        if (!expanded) coroutineScope.launch {
+                            // Once the section is open and no animation is pending.
+                            snapshotFlow { mainContentVisible.targetState && mainContentVisible.isIdle }.first { it }
+                            with(density) {
+                                val room = padding.calculateTopPadding().toPx()
+                                val rect = Rect(0f, -room, size.width.toFloat(), minOf(size.height.toFloat(), windowHeight - 2 * room))
+                                bringIntoViewRequester.bringIntoView(rect)
+                            }
+                        }
+                    }
+                }
+                AnimatedVisibility(
+                    visibleState = mainContentVisible,
+                    enter = expandVertically(motionScheme.defaultSpatialSpec<IntSize>()) + fadeIn(motionScheme.defaultEffectsSpec<Float>()),
+                    exit = shrinkVertically(motionScheme.defaultSpatialSpec<IntSize>()) + fadeOut(motionScheme.defaultEffectsSpec<Float>())
+                ) {
+                    // Room around the grid so the tiles' soft shadows are not cut while it slides.
+                    Column(Modifier.padding(top = 8.dp, bottom = 12.dp)) { tilesOf(which) }
+                }
             }
         }
     }
@@ -266,7 +319,7 @@ fun SettingsSectionTitle(title: String) {
     Text(
         title,
         style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.primary,
+        color = LocalGlass.current?.headingTint ?: MaterialTheme.colorScheme.primary,
         textAlign = TextAlign.Center,
         modifier = Modifier
             .fillMaxWidth()

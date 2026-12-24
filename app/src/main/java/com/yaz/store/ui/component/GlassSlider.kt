@@ -330,7 +330,12 @@ private fun GlassSliderBody(
                 if (steps > 0) {
                     val dark = look.dark
                     val scheme = MaterialTheme.colorScheme
-                    val activeTick = if (dark) scheme.onSurface else scheme.onPrimaryContainer
+                    // Read against the active track really under it, the zone's glass washed with the accent at 0.85
+                    // (TrackSegment), else its own on colour (readableOver, point 169).
+                    val activeTick = readableOver(
+                        washedGround(look.ground, look.zoneTint, accent.copy(alpha = 0.85f)),
+                        if (dark) scheme.onSurface else scheme.onPrimaryContainer, scheme.onPrimary, SIGN_CONTRAST
+                    )
                     Box(
                         Modifier
                             .matchParentSize()

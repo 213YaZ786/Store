@@ -279,7 +279,8 @@ private class GlassFloatingNode(
                 saturation = 1.5f
             )
             blur(if (look.dark) 8f * density else 16f * density)
-            lens(24f * density, 48f * density, depthEffect = true)
+            val (refractionHeight, refractionAmount) = lensRefraction(24f * density, 48f * density, size)
+            lens(refractionHeight, refractionAmount, depthEffect = true)
             return renderEffect!!.asComposeRenderEffect()
         }
         val frost = RenderEffect.createBlurEffect(2f * density, 2f * density, Shader.TileMode.CLAMP)
@@ -298,6 +299,16 @@ private class GlassFloatingNode(
         val lensing = RenderEffect.createRuntimeShaderEffect(s, "content")
         return RenderEffect.createChainEffect(lensing, frost).asComposeRenderEffect()
     }
+}
+
+// The lens a pane of [size] can take: no deeper than half its smaller side, as Kyant0 holds the corner radii he hands
+// the same shader (maxRadius = size.minDimension / 2f), the amount kept in its ratio to the height. Deeper, the two
+// sides of a pane under 48 dp (a title pill) reach past its middle and meet in a line, seen by night.
+// https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/backdrop/src/commonMain/kotlin/com/kyant/backdrop/effects/Lens.kt#L74-L87
+internal fun lensRefraction(refractionHeight: Float, refractionAmount: Float, size: Size): Pair<Float, Float> {
+    val maxRadius = size.minDimension / 2f
+    if (refractionHeight <= maxRadius) return refractionHeight to refractionAmount
+    return maxRadius to refractionAmount * (maxRadius / refractionHeight)
 }
 
 // https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/backdrop/src/commonMain/kotlin/com/kyant/backdrop/effects/ColorFilter.kt#colorControlsColorFilter

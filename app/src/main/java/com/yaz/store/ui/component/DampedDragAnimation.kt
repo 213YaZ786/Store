@@ -64,6 +64,8 @@ class DampedDragAnimation(
     val consumesTouch: Boolean = false,
 ) {
 
+    // The springs below take dampingRatio, stiffness, visibilityThreshold in that order:
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation-core/src/commonMain/kotlin/androidx/compose/animation/core/AnimationSpec.kt#spring
     private val valueAnimationSpec =
         spring(1f, 1000f, visibilityThreshold)
     private val velocityAnimationSpec =

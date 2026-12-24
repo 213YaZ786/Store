@@ -83,6 +83,7 @@ import com.yaz.store.ui.component.PageGutter
 import com.yaz.store.ui.component.PullRevealBox
 import com.yaz.store.ui.component.navigationBarBottom
 import com.yaz.store.ui.component.rememberRefreshHaptics
+import com.yaz.store.ui.glass.LocalGlass
 import com.yaz.store.ui.icon.AppIcons
 import org.koin.compose.koinInject
 
@@ -373,7 +374,7 @@ private fun OrphanRow(job: InstallJob, onCancel: (String) -> Unit, modifier: Mod
             if (job.step == JobStep.DOWNLOADING && job.bytesTotal <= 0) stringResource(R.string.job_downloading_step)
             else jobText(LocalContext.current, job),
             style = MaterialTheme.typography.bodyMedium,
-            color = if (job.step == JobStep.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+            color = if (job.step == JobStep.FAILED) LocalGlass.current?.errorTint ?: MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
         )
         if (job.step.active) {
             Progress(job)

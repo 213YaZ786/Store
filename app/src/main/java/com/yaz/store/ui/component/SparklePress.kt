@@ -123,19 +123,21 @@ private class SparklePressNode(
                         launch {
                             if (ripple != null) {
                                 progress.snapTo(0f)
-                                progress.animateTo(0.5f, tween(SparkleRipple.ENTER_MS, easing = LinearEasing))
+                                progress.animateTo(0.5f, tween(RIPPLE_ENTER_MS, easing = LinearEasing))
                             } else {
-                                shown.animateTo(1f, tween(90))
+                                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material/material-ripple/src/commonMain/kotlin/androidx/compose/material/ripple/RippleAnimation.kt#FadeInDuration
+                                shown.animateTo(1f, tween(FADE_IN_MS, easing = LinearEasing))
                             }
                         }
                     }
                     is PressInteraction.Release, is PressInteraction.Cancel -> launch {
                         if (ripple != null) {
-                            val left = ((0.5f - progress.value) / 0.5f * SparkleRipple.ENTER_MS).toInt()
+                            val left = ((0.5f - progress.value) / 0.5f * RIPPLE_ENTER_MS).toInt()
                             if (left > 0 && progress.value < 0.5f) progress.animateTo(0.5f, tween(left, easing = LinearEasing))
-                            progress.animateTo(1f, tween(SparkleRipple.EXIT_MS, easing = LinearEasing))
+                            progress.animateTo(1f, tween(RIPPLE_EXIT_MS, easing = LinearEasing))
                         } else {
-                            shown.animateTo(0f, tween(220))
+                            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material/material-ripple/src/commonMain/kotlin/androidx/compose/material/ripple/RippleAnimation.kt#FadeOutDuration
+                            shown.animateTo(0f, tween(FADE_OUT_MS, easing = LinearEasing))
                         }
                     }
                 }
@@ -173,3 +175,9 @@ private class SparklePressNode(
         drawContent()
     }
 }
+
+// The plain highlight's fade in and out, as the ripple's when the API 33 shader is missing:
+// https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material/material-ripple/src/commonMain/kotlin/androidx/compose/material/ripple/RippleAnimation.kt#FadeInDuration
+// FadeInDuration = 75, FadeOutDuration = 150, both with LinearEasing (its :88 and :111).
+private const val FADE_IN_MS = 75
+private const val FADE_OUT_MS = 150

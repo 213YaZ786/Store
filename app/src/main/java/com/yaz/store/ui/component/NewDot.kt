@@ -1,7 +1,6 @@
 package com.yaz.store.ui.component
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,21 +26,24 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun NewDot(visible: Boolean, modifier: Modifier = Modifier) {
     // https://github.com/androidx/androidx/blob/androidx-main/compose/animation/animation/samples/src/main/java/androidx/compose/animation/samples/AnimatedVisibilitySamples.kt#AnimatedVisibilityWithBooleanVisibleParamNoReceiver
-    // The slot (the caller's [modifier], its start padding, and the dot) opens or closes first, so the row
-    // makes room gradually; the dot scales and fades from its own centre inside it (animateEnterExit),
-    // never moving over the name.
+    // The slot (the caller's [modifier], its start padding, and the dot) opens or closes, so the row makes
+    // room gradually; the dot scales and fades from its own centre inside it (animateEnterExit), never moving
+    // over the name. The specs are those of Material's selectable menu item for its leading icon
+    // (expandAndShrinkSpec, fadeInAndOutSpec).
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt#L2015-L2016
+    val motion = MaterialTheme.motionScheme
     AnimatedVisibility(
         visible = visible,
-        enter = expandHorizontally(tween(200)),
-        exit = shrinkHorizontally(tween(200, delayMillis = 100))
+        enter = expandHorizontally(motion.fastSpatialSpec()),
+        exit = shrinkHorizontally(motion.fastSpatialSpec())
     ) {
         Box(modifier.size(10.dp)) {
             Box(
                 Modifier
                     .fillMaxSize()
                     .animateEnterExit(
-                        enter = scaleIn(tween(200, delayMillis = 60)) + fadeIn(tween(200, delayMillis = 60)),
-                        exit = scaleOut(tween(120)) + fadeOut(tween(120))
+                        enter = scaleIn(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
+                        exit = scaleOut(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec())
                     )
                     .background(MaterialTheme.colorScheme.primary, CircleShape)
             )

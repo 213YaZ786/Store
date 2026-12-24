@@ -1,6 +1,7 @@
 package com.yaz.store.ui.component
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.OverscrollEffect
@@ -124,7 +125,8 @@ private class BounceOverscrollEffect : OverscrollEffect {
         // when the fling happens - we just gradually animate our overscroll to 0, from the value the touch left
         val remaining = velocity - consumed
         overscrollOffset.snapTo(overscrollValue)
-        overscrollOffset.animateTo(targetValue = 0f, initialVelocity = remaining.y, animationSpec = spring()) {
+        // spring()'s defaults written out: https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation-core/src/commonMain/kotlin/androidx/compose/animation/core/AnimationSpec.kt#spring
+        overscrollOffset.animateTo(targetValue = 0f, initialVelocity = remaining.y, animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)) {
             if (!touching) overscrollValue = value
         }
     }

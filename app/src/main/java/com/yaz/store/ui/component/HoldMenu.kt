@@ -4,8 +4,10 @@ import com.yaz.store.navigation.LocalReadableInset
 import com.yaz.store.ui.glass.LocalGlassBackdrop
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.ui.window.DialogWindowProvider
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
@@ -68,7 +70,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /**
@@ -77,7 +78,7 @@ import kotlin.math.roundToInt
  * MenuPlacement.kt). The item lifts out of its place, crisp, over the screen blurred 24 dp under Kyant0's dim
  * (BlurBehind), and travels to the middle of the screen. Under it the actions are GlassMenu's grouped menu, the
  * dangerous ones last in a group of their own in the error colour ([HoldPalette]). Over it, if the caller gives
- * [reactions], a bar of emoji hops into place one by one. The whole block is centred both ways (Frontr point 66, the
+ * [reactions], a bar of emoji comes in one by one (StaggeredEntrance.kt). The whole block is centred both ways (Frontr point 66, the
  * user 2026-12-02: "il faut center horizontally et vertically toujours"). A tap outside or Back closes it, the item
  * travelling back to its place first.
  *
@@ -120,6 +121,10 @@ fun HoldMenu(
     val fade = remember { Animatable(1f) }
     // The item's way from its own place (0) to its centred one (1).
     val travel = remember { Animatable(0f) }
+    // The lift and the travel on Material 3 Expressive's default spatial spring, both ways.
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+    // not ported: expressive (platform: the app's theme supplies it)
+    val defaultSpatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val scope = rememberCoroutineScope()
     var closing by remember { mutableStateOf(false) }
     var dialogWindow by remember { mutableStateOf<android.view.Window?>(null) }
@@ -134,8 +139,8 @@ fun HoldMenu(
             // https://github.com/LineageOS/android_frameworks_base/blob/lineage-24.0/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsDialogLite.java#startAnimation
             val fading = launch { fade.animateTo(0f, tween(250, easing = CubicBezierEasing(0.3f, 0f, 1f, 1f))) }
             // The item travels back to its own place on the spring it came by, so the action starts on an item in place.
-            val back = launch { travel.animateTo(0f, spring(SpringDefaultSpatialDamping, SpringDefaultSpatialStiffness)) }
-            rise.animateTo(0f, spring(dampingRatio = 1f, stiffness = 500f))
+            val back = launch { travel.animateTo(0f, defaultSpatialSpec) }
+            rise.animateTo(0f, defaultSpatialSpec)
             fading.join()
             back.join()
             // Hide the window, then dismiss: the original card shows in this same frame.
@@ -186,15 +191,13 @@ fun HoldMenu(
             fun xFor(width: Int): Int =
                 columnInset + Alignment.CenterHorizontally.align(width, window.width - 2 * columnInset, layoutDirection)
             // The item itself, above the veil, lifted a little.
-            LaunchedEffect(Unit) { rise.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 500f)) }
+            LaunchedEffect(Unit) { rise.animateTo(1f, defaultSpatialSpec) }
             // Nothing is drawn until the window's origin and every size are measured: no frame at a guessed place.
             val ready = origin != null && window.width > 0 && listSize != IntSize.Zero &&
                 (reactions == null || rowSize != IntSize.Zero)
-            // Once measured, the item travels from its own place to its centred one on Material 3 Expressive's default
-            // spatial spring, the defaultSpatialSpec of MotionScheme.expressive().
-            // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+            // Once measured, the item travels from its own place to its centred one, on defaultSpatialSpec.
             LaunchedEffect(ready) {
-                if (ready && !closing) travel.animateTo(1f, spring(SpringDefaultSpatialDamping, SpringDefaultSpatialStiffness))
+                if (ready && !closing) travel.animateTo(1f, defaultSpatialSpec)
             }
             // The room is the window less the system bars (WindowInsets.safeDrawing, Android's inset types,
             // https://developer.android.com/develop/ui/compose/system/insets) and the edge margin. The block (the
@@ -295,19 +298,17 @@ fun HoldMenu(
                         .offset { IntOffset(xFor(rowSize.width), rowY) }
                         .onSizeChanged { rowSize = it }
                         .graphicsLayer { alpha = if (ready) fade.value else 0f }
-                        .popIn(0)
+                        .popIn()
                 ) {
                     Row(
                         Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        // One after the other, as Material's FAB menu items (StaggeredEntrance.kt); the first one first,
+                        // right to left too.
+                        val visibleCount = rememberVisibleCount(true, reactions.size)
                         reactions.forEachIndexed { i, emoji ->
-                            val hop = remember { Animatable(1f) }
-                            LaunchedEffect(Unit) {
-                                delay(40L * i)
-                                hop.animateTo(0f, spring(dampingRatio = 0.4f, stiffness = 500f))
-                            }
                             val on = emoji in chosen
                             Box(
                                 Modifier
@@ -315,10 +316,7 @@ fun HoldMenu(
                                     // defaultMinSize applies the minimum only where the Row leaves the size free.
                                     // https://github.com/androidx/androidx/blob/androidx-main/compose/foundation/foundation-layout/src/commonMain/kotlin/androidx/compose/foundation/layout/Size.kt#defaultMinSize
                                     .defaultMinSize(minWidth = ReactionCellMin, minHeight = ReactionCellMin)
-                                    .graphicsLayer {
-                                        translationY = hop.value * 10.dp.toPx()
-                                        alpha = 1f - hop.value
-                                    }
+                                    .staggeredItem(i < visibleCount)
                                     .background(if (on) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent, CircleShape)
                                     // The press is Android 12's sparkle ripple in a circle (SparklePress), never a square.
                                     .clickable(
@@ -362,7 +360,8 @@ fun HoldMenu(
                 Modifier
                     .offset { IntOffset(xFor(listSize.width), listY) }
                     .onSizeChanged { listSize = it }
-                    .graphicsLayer { alpha = if (ready) fade.value else 0f },
+                    .graphicsLayer { alpha = if (ready) fade.value else 0f }
+                    .popIn(),
                 maxHeight = paneMax,
                 onNatural = { naturalPane = it }
             )
@@ -378,8 +377,8 @@ data class HoldAction(val icon: ImageVector, val label: String, val danger: Bool
  * DropdownMenuItem, the groups spaced by GroupSpacing, each group's shape by its index and the count (MenuDefaults'
  * groupShape, GlassMenu's segmentedShape). Every action that takes nothing away in a first group, in the caller's
  * order; the dangerous ones in a last group of their own, word and icon in the error colour. The column is
- * GlassMenu's width, 280 dp at most, never wider than the window less 16 dp on each side; each group grows in a beat
- * after the one above it ([popIn]) and each row rises into it, one after the other. Taller than [maxHeight] (the
+ * GlassMenu's width, 280 dp at most, never wider than the window less 16 dp on each side; the whole column comes in
+ * as Material's menu does ([popIn], in the caller's [modifier]), its rows with no entrance of their own. Taller than [maxHeight] (the
  * window less the system bars and the reactions bar, the 200 % font), the groups scroll and the column stays on
  * screen; shorter, nothing clips the groups' shadows.
  * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt#DropdownMenuGroup
@@ -407,7 +406,16 @@ private fun HoldPalette(
         Column(
             modifier
                 .widthIn(max = width)
-                .then(if (scrolls) Modifier.heightIn(max = maxHeight).verticalScroll(scrollState) else Modifier)
+                // Both cut edges fade while more waits beyond them, as ChoiceDialog's list does, never a hard clip.
+                // https://raw.githubusercontent.com/android/snippets/main/compose/snippets/src/main/java/com/example/compose/snippets/graphics/GraphicsModifiersSnippets.kt#FadedEdgeBox
+                .then(
+                    if (scrolls) Modifier
+                        .heightIn(max = maxHeight)
+                        .softTopEdge({ 0.dp }, { if (scrollState.canScrollBackward) 1f else 0f })
+                        .softBottomEdge({ 0.dp }, { if (scrollState.canScrollForward) 1f else 0f })
+                        .verticalScroll(scrollState)
+                    else Modifier
+                )
         ) {
             Column(
                 Modifier.onSizeChanged {
@@ -417,37 +425,22 @@ private fun HoldPalette(
                 verticalArrangement = Arrangement.spacedBy(GroupSpacing)
             ) {
                 groups.forEachIndexed { index, group ->
-                    Box(Modifier.popIn(index + 1)) {
-                        DropdownMenuGroup(index = index, count = groups.size) {
-                            group.forEachIndexed { i, action ->
-                                val order = groups.take(index).sumOf { it.size } + i
-                                val rise = remember { Animatable(1f) }
-                                LaunchedEffect(Unit) {
-                                    delay(30L * order)
-                                    rise.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = 500f))
-                                }
-                                val color = if (action.danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                                Box(
-                                    Modifier.graphicsLayer {
-                                        translationY = rise.value * 8.dp.toPx()
-                                        alpha = 1f - rise.value
-                                    }
-                                ) {
-                                    DropdownMenuItem(
-                                        text = action.label,
-                                        onClick = { onClose(action.run) },
-                                        color = color,
-                                        leadingIcon = {
-                                            Icon(
-                                                action.icon,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(24.dp),
-                                                tint = if (action.danger) color else LocalContentColor.current
-                                            )
-                                        }
+                    DropdownMenuGroup(index = index, count = groups.size) {
+                        group.forEach { action ->
+                            val color = if (action.danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                            DropdownMenuItem(
+                                text = action.label,
+                                onClick = { onClose(action.run) },
+                                color = color,
+                                leadingIcon = {
+                                    Icon(
+                                        action.icon,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(24.dp),
+                                        tint = if (action.danger) color else LocalContentColor.current
                                     )
                                 }
-                            }
+                            )
                         }
                     }
                 }
@@ -462,24 +455,33 @@ private val HoldMenuWidth = 280.dp
 // A reaction's cell at the least, the round 44 dp the bar's cells had; an emoji larger than it widens its cell.
 private val ReactionCellMin = 44.dp
 
-// Material 3 Expressive's default spatial spring, the tokens MotionScheme.expressive() builds its defaultSpatialSpec from
-// (ExpressiveMotionTokens is internal to material3).
-// https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/ExpressiveMotionTokens.kt#SpringDefaultSpatialDamping
-private const val SpringDefaultSpatialDamping = 0.8f
-private const val SpringDefaultSpatialStiffness = 380.0f
-
-/** Grows from small with a spring, the second part a beat after the first. */
+/**
+ * The menu coming in, as Material's DropdownMenu does: from [ClosedScaleTarget] on the fast spatial spring, fading in
+ * on the fast effects spring.
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt#DropdownMenuContent
+ * not ported: DropdownMenuContent (platform: only its motion, the glass panes are the caller's)
+ * not ported: transformOrigin (platform: the menu is centred, not anchored to a button)
+ * not ported: Surface, Column, verticalScroll, isInspecting (platform: the caller draws and scrolls its own panes)
+ */
 @Composable
-private fun Modifier.popIn(order: Int): Modifier {
-    val grow = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        delay(30L * order)
-        grow.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 600f))
-    }
+internal fun Modifier.popIn(): Modifier {
+    val motion = MaterialTheme.motionScheme
+    // Menu open animation.
+    val expandedState = remember { MutableTransitionState(false) }.apply { targetState = true }
+    val transition = rememberTransition(expandedState, "DropDownMenu")
+    val scaleAnimationSpec = motion.fastSpatialSpec<Float>()
+    val alphaAnimationSpec = motion.fastEffectsSpec<Float>()
+    val scale by
+        transition.animateFloat(transitionSpec = { scaleAnimationSpec }) { expanded ->
+            if (expanded) ExpandedScaleTarget else ClosedScaleTarget
+        }
+    val alpha by
+        transition.animateFloat(transitionSpec = { alphaAnimationSpec }) { expanded ->
+            if (expanded) ExpandedAlphaTarget else ClosedAlphaTarget
+        }
     return graphicsLayer {
-        val s = 0.6f + 0.4f * grow.value
-        scaleX = s
-        scaleY = s
-        alpha = grow.value.coerceIn(0f, 1f)
+        scaleX = scale
+        scaleY = scale
+        this.alpha = alpha.coerceIn(0f, 1f)
     }
 }

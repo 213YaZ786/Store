@@ -6,8 +6,6 @@ import com.yaz.store.ui.glass.glassZone
 import com.yaz.store.ui.glass.rememberGlassBackdrop
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -62,13 +60,13 @@ import kotlin.math.max
  * Check box: CheckboxSize 20 dp with 2 dp around it (CheckboxDefaultPadding), corner 2 dp (RadiusSize), outline
  * 2 dp floored to pixels (CheckboxDefaults.StrokeWidth, drawBox), outline onSurfaceVariant (UnselectedOutlineColor)
  * and primary when checked, the check in onPrimary: a path of three points (0.2, 0.5) (0.4, 0.7) (0.8, 0.3) of the
- * width, drawn along its length by checkDrawFraction, 2 dp stroke with square caps (drawCheck), springs
- * DefaultSpatial (0.9, 700; tokens/StandardMotionTokens.kt), box out snapping after 100 ms (SnapAnimationDelay).
+ * width, drawn along its length by checkDrawFraction, 2 dp stroke with square caps (drawCheck), drawn on the theme's
+ * fast spatial spec and taken away on its fast effects spec (the roles of the theme's MotionScheme, requests.md point 172).
  * The token CheckboxTokens.ContainerSize is 18 dp, used only when ComposeMaterial3Flags.isCheckboxStylingFixEnabled
  * is set, which it is not by default: the 20 dp box is what Material draws today.
  * Radio button: RadioButtonTokens.IconSize 20 dp with 2 dp around it (RadioButtonPadding), ring 2 dp
  * (RadioStrokeWidth) of radius IconSize / 2 - stroke / 2, dot of RadioButtonDotSize 12 dp, drawn with radius
- * dotRadius - stroke / 2, grown by the FastSpatial spring (0.9, 1400), colours onSurfaceVariant and primary.
+ * dotRadius - stroke / 2, grown on the theme's fast spatial spec, colours onSurfaceVariant and primary.
  * Touch target 48 dp (minimumInteractiveComponentSize), toggleable / selectable with the role.
  *
  * Kyant0/AndroidLiquidGlass (Apache-2.0), DampedDragAnimation.kt (pressedScale 1.5, press and release springs),
@@ -112,6 +110,9 @@ fun GlassCheck(
     val primary = scheme.primary
     val outline = scheme.onSurfaceVariant
     val check = scheme.onPrimary
+    val motionScheme = MaterialTheme.motionScheme
+    val fastSpatialSpec = motionScheme.fastSpatialSpec<Float>()
+    val fastEffectsSpec = motionScheme.fastEffectsSpec<Float>()
     val shape = RoundedCornerShape(CheckCorner)
     // Checkbox.kt drawCheck keeps one path and measures it again for each frame; so do we.
     val path = remember { Path() }
@@ -132,7 +133,10 @@ fun GlassCheck(
         ),
         shape = shape,
         markSize = CheckBoxSize,
-        motion = { if (it) spring(0.9f, 700f) else snap(delayMillis = 100) },
+        // The theme's MotionScheme: the check drawn on its fastSpatialSpec, taken away on its fastEffectsSpec.
+        // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+        // not ported: expressive (the app theme's own MotionScheme.expressive())
+        motion = { if (it) fastSpatialSpec else fastEffectsSpec },
         under = { chosen ->
             washShape(shape, primary.copy(alpha = 0.85f * chosen.coerceIn(0f, 1f)))
             // drawBox: the border inside the box, radius - half the stroke.
@@ -186,6 +190,7 @@ fun GlassRadio(
     val primary = scheme.primary
     val ring = scheme.onSurfaceVariant
     val dot = scheme.onPrimary
+    val fastSpatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     GlassMark(
         look = look,
         on = selected,
@@ -201,7 +206,8 @@ fun GlassRadio(
         ),
         shape = CircleShape,
         markSize = RadioSize,
-        motion = { spring(0.9f, 1400f) },
+        // The dot's growth: the theme's MotionScheme fastSpatialSpec (MotionScheme.kt#expressive, as GlassCheck).
+        motion = { fastSpatialSpec },
         under = { chosen ->
             washShape(CircleShape, primary.copy(alpha = 0.85f * chosen.coerceIn(0f, 1f)))
             // RadioButtonImpl: the ring, radius IconSize / 2 - stroke / 2.

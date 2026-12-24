@@ -1,7 +1,6 @@
 package com.yaz.store.ui.component
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -35,7 +34,10 @@ fun RoundAction(icon: ImageVector, label: String, tint: Color? = null, onClick: 
     val haptics = rememberHaptics()
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
-    val sink by animateFloatAsState(if (pressed) 0.88f else 1f, spring(dampingRatio = 0.45f, stiffness = 700f), label = "sink")
+    // A press: the theme's MotionScheme fastSpatialSpec, no spring of ours.
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+    // not ported: expressive (the app theme's own MotionScheme.expressive())
+    val sink by animateFloatAsState(if (pressed) 0.88f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "sink")
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         ZoneSurface(
             shape = CircleShape,
@@ -56,6 +58,6 @@ fun RoundAction(icon: ImageVector, label: String, tint: Color? = null, onClick: 
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium)
+        Text(label, style = MaterialTheme.typography.labelLarge)
     }
 }

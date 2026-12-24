@@ -1,5 +1,14 @@
 package com.yaz.store.ui.component
 
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalInspectionMode
+import kotlin.math.max
+import kotlin.math.min
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -82,8 +91,14 @@ private val MenuContentOffset = DpOffset(0.dp, 8.dp)
 // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt#DropdownMenuPopup
 // not ported: DropdownMenuPopup (it is this function, named for the app)
 // not ported: DropdownMenu (the expect function with its shape, colour, elevation and border: the groups draw those here)
-// not ported: the transform origin and the scale and fade in and out (the pictures show the open menu only), the expanded
-// mutable transition state, MenuAnchorPosition (always Below, centred), the shape morph on hover
+// The menu opens and closes as DropdownMenuPopup's: the popup kept while its MutableTransitionState runs (expandedState,
+// composed while currentState or targetState), and DropdownMenuPopupContent's transition on the menu, scale 0.8 to 1 on the
+// scheme's fast spatial spec and alpha 0 to 1 on its fast effects spec, from calculateTransformOrigin's pivot (the anchor's
+// side of the menu); the scrim, the readers' validated look, fades with the same alpha.
+// https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt#DropdownMenuPopupContent
+// https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt#calculateTransformOrigin
+// not ported: DropdownMenuPopupContent's width(IntrinsicSize.Max) (platform: the menu keeps MenuWidth), MenuAnchorPosition
+// (platform: always below and centred), the shape morph on hover (platform: no hover on phones)
 // [contentOffset] is DropdownMenu's `offset: DpOffset`, the gap kept under the anchor (a menu composed beside a pill that sits
 // inside a taller pane passes the pane's extra height as well, see CapsuleMenuOffset).
 // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt#DropdownMenu
@@ -97,11 +112,15 @@ fun GlassMenu(
     contentOffset: DpOffset = MenuContentOffset,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    if (!expanded) return
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt#DropdownMenuPopupContent
+    val expandedState = remember { MutableTransitionState(false) }
+    expandedState.targetState = expanded
+    if (!(expandedState.currentState || expandedState.targetState)) return
     val density = LocalDensity.current
     val anchor = remember { AnchorPositionProvider() }
     val popupPositionProvider = remember(density, contentOffset) { DropdownMenuPositionProvider(contentOffset, density) }
     val scrim = MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f)
+    var transformOrigin by remember { mutableStateOf(TransformOrigin.Center) }
     // Window-wide, so the scrim covers the screen and the status bar; the menu is placed inside it by the position
     // provider below, not by the window.
     Popup(
@@ -109,20 +128,63 @@ fun GlassMenu(
         onDismissRequest = onBack,
         properties = PopupProperties(focusable = true, clippingEnabled = false, usePlatformDefaultWidth = false)
     ) {
+        // Menu open/close animation.
+        @Suppress("DEPRECATION") val transition = updateTransition(expandedState, "DropDownMenu")
+        val scaleAnimationSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+        val alphaAnimationSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+        val scale by
+            transition.animateFloat(transitionSpec = { scaleAnimationSpec }) { expanded ->
+                if (expanded) ExpandedScaleTarget else ClosedScaleTarget
+            }
+        val alpha by
+            transition.animateFloat(transitionSpec = { alphaAnimationSpec }) { expanded ->
+                if (expanded) ExpandedAlphaTarget else ClosedAlphaTarget
+            }
+        val isInspecting = LocalInspectionMode.current
         CompositionLocalProvider(LocalGlassBackdrop provides null) {
+            // Both cut edges fade while more waits beyond them, as ChoiceDialog's list does, never a hard clip; a menu
+            // that does not scroll takes no layer, so nothing clips its groups' shadows.
+            // https://raw.githubusercontent.com/android/snippets/main/compose/snippets/src/main/java/com/example/compose/snippets/graphics/GraphicsModifiersSnippets.kt#FadedEdgeBox
+            val scrollState = rememberScrollState()
+            val scrolls = scrollState.canScrollBackward || scrollState.canScrollForward
             Layout(
                 content = {
                     Column(
                         modifier
+                            .graphicsLayer {
+                                scaleX =
+                                    if (!isInspecting) scale
+                                    else if (expandedState.targetState) ExpandedScaleTarget else ClosedScaleTarget
+                                scaleY =
+                                    if (!isInspecting) scale
+                                    else if (expandedState.targetState) ExpandedScaleTarget else ClosedScaleTarget
+                                this.alpha =
+                                    if (!isInspecting) alpha
+                                    else if (expandedState.targetState) ExpandedAlphaTarget else ClosedAlphaTarget
+                                this.transformOrigin = transformOrigin
+                            }
                             .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
+                            .then(
+                                if (scrolls) Modifier
+                                    .softTopEdge({ 0.dp }, { if (scrollState.canScrollBackward) 1f else 0f })
+                                    .softBottomEdge({ 0.dp }, { if (scrollState.canScrollForward) 1f else 0f })
+                                else Modifier
+                            )
+                            .verticalScroll(scrollState),
                         verticalArrangement = Arrangement.spacedBy(GroupSpacing),
                         content = content
                     )
                 },
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(scrim)
+                    .drawBehind {
+                        drawRect(
+                            scrim,
+                            alpha =
+                                if (!isInspecting) alpha
+                                else if (expandedState.targetState) ExpandedAlphaTarget else ClosedAlphaTarget
+                        )
+                    }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -147,11 +209,49 @@ fun GlassMenu(
                         layoutDirection = layoutDirection,
                         popupContentSize = IntSize(menu.width, menu.height)
                     )
+                    transformOrigin = calculateTransformOrigin(anchor.anchorBounds, IntRect(at, IntSize(menu.width, menu.height)))
                     menu.place(at)
                 }
             }
         }
     }
+}
+
+// DropdownMenuPopupContent's targets.
+// https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt#L2448-L2451
+internal const val ExpandedScaleTarget = 1f
+internal const val ClosedScaleTarget = 0.8f
+internal const val ExpandedAlphaTarget = 1f
+internal const val ClosedAlphaTarget = 0f
+
+// The menu's pivot: the middle of where it meets its anchor, on the anchor's side.
+// https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt#calculateTransformOrigin
+internal fun calculateTransformOrigin(anchorBounds: IntRect, menuBounds: IntRect): TransformOrigin {
+    val pivotX =
+        when {
+            menuBounds.left >= anchorBounds.right -> 0f
+            menuBounds.right <= anchorBounds.left -> 1f
+            menuBounds.width == 0 -> 0f
+            else -> {
+                val intersectionCenter =
+                    (max(anchorBounds.left, menuBounds.left) +
+                        min(anchorBounds.right, menuBounds.right)) / 2
+                (intersectionCenter - menuBounds.left).toFloat() / menuBounds.width
+            }
+        }
+    val pivotY =
+        when {
+            menuBounds.top >= anchorBounds.bottom -> 0f
+            menuBounds.bottom <= anchorBounds.top -> 1f
+            menuBounds.height == 0 -> 0f
+            else -> {
+                val intersectionCenter =
+                    (max(anchorBounds.top, menuBounds.top) +
+                        min(anchorBounds.bottom, menuBounds.bottom)) / 2
+                (intersectionCenter - menuBounds.top).toFloat() / menuBounds.height
+            }
+        }
+    return TransformOrigin(pivotX, pivotY)
 }
 
 // The window of the popup is the whole screen, at its origin; what it keeps of the position provider's call is the
@@ -174,7 +274,8 @@ private class AnchorPositionProvider : PopupPositionProvider {
 // Calculates the position of a Material DropdownMenu: below the anchor, centred on it, above it when there is no room
 // below, kept [horizontalMargin] from the window's sides and [verticalMargin] from its top and bottom.
 // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/internal/MenuPosition.kt#DropdownMenuPositionProvider
-// not ported: the transformOrigin and onPositionCalculated (no scale animation), dropdownMenuAnchorPosition (always
+// not ported: the transformOrigin and onPositionCalculated (in GlassMenu.kt#GlassMenu,
+// where the menu is placed: calculateTransformOrigin), dropdownMenuAnchorPosition (always
 // Below, centred, so one horizontal candidate), MenuPosition's other alignments (startToAnchorStart, endToAnchorEnd,
 // leftToWindowLeft, rightToWindowRight, topToAnchorTop, bottomToAnchorBottom), MenuPositionScopeImpl
 internal data class DropdownMenuPositionProvider(
@@ -521,7 +622,7 @@ internal fun MenuPill(
 // https://github.com/213YaZ786/LinkedOut/blob/main/app/src/main/java/com/linkedout/app/ui/icon/LinkedOutIcons.kt#build
 // https://github.com/google/material-design-icons/blob/master/symbols/android/chevron_right/materialsymbolsoutlined/chevron_right_24px.xml
 // not ported: the icon set's other icons (the menu does not draw them)
-private object MenuIcons {
+internal object MenuIcons {
     val Check: ImageVector by lazy {
         build(
             "Check",

@@ -105,9 +105,10 @@ data class SessionChoices(val packageSource: Int?, val noUserAction: Boolean, va
 
     /** Sets these choices on [params], each call only where the platform has it. */
     fun applyTo(params: PackageInstaller.SessionParams) {
-        if (packageSource != null) params.setPackageSource(packageSource)
+        // The same API levels as of() below, on the call's own branch where lint reads them (App Manager's PackageInstallerCompat checks them inline).
+        if (packageSource != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) params.setPackageSource(packageSource)
         if (noUserAction) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
-        if (requestOwnership) params.setRequestUpdateOwnership(true)
+        if (requestOwnership && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) params.setRequestUpdateOwnership(true)
     }
 
     companion object {
@@ -141,8 +142,10 @@ data class SessionExtras(val installScenario: Int?, val applicationEnabledSettin
     /** Sets these on [sessionParams], each call only where the platform has it. */
     fun applyTo(sessionParams: PackageInstaller.SessionParams) {
         if (installScenario != null) sessionParams.setInstallScenario(installScenario)
-        if (applicationEnabledSettingPersistent) sessionParams.setApplicationEnabledSettingPersistent()
-        if (unarchiveId != null) sessionParams.setUnarchiveId(unarchiveId)
+        if (applicationEnabledSettingPersistent && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            sessionParams.setApplicationEnabledSettingPersistent()
+        }
+        if (unarchiveId != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) sessionParams.setUnarchiveId(unarchiveId)
     }
 
     companion object {

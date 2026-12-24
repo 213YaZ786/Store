@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.yaz.store.ui.glass.LocalGlass
 
 /**
  * What a screen shows when it has nothing yet, in the middle of the space it
@@ -49,6 +50,9 @@ fun EmptyZone(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // The bare icon and the title stand on the ground: the tint read on every halo, as SettingsTiles' titles take it.
+                // https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/src/main/java/com/yaz/contacts/ui/glass/Glass.kt#glassLookOf
+                val headingTint = LocalGlass.current?.headingTint ?: MaterialTheme.colorScheme.primary
                 icon?.let {
                     // [iconShape]: the icon on a container of that shape (Sunny unless said otherwise, null for
                     // the bare icon), as Material 3 Expressive's shapes (androidx compose/material3 MaterialShapes.kt) hold an icon.
@@ -57,10 +61,10 @@ fun EmptyZone(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(it, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(36.dp))
-                    } else Icon(it, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(40.dp))
+                    } else Icon(it, contentDescription = null, tint = headingTint, modifier = Modifier.size(40.dp))
                 }
                 // Every title in the accent (the user, 2026-10-31), as SettingsTiles' SettingsSectionTitle.
-                Text(title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
+                Text(title, style = MaterialTheme.typography.headlineSmall, color = headingTint, textAlign = TextAlign.Center)
                 // An empty [message] draws nothing: no blank line and no gap under the title, which stays centred on
                 // the column's Alignment.CenterHorizontally (a title alone, the user, 2026-12-02).
                 // https://github.com/androidx/androidx/blob/androidx-main/compose/ui/ui/src/commonMain/kotlin/androidx/compose/ui/Alignment.kt#CenterHorizontally

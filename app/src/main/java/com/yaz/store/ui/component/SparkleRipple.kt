@@ -10,6 +10,12 @@ import androidx.compose.ui.graphics.toArgb
 import kotlin.math.cos
 import kotlin.math.sin
 
+// RippleAnimationSession's ENTER_ANIM_DURATION and EXIT_ANIM_DURATION: spreading, then fading. At the top level, outside the API 33
+// class, so lint sees a read of them without a check (SparklePress reads them); the companion keeps the names for its other readers.
+// https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/main/graphics/java/android/graphics/drawable/RippleAnimationSession.java#L42-L43
+const val RIPPLE_ENTER_MS = 450
+const val RIPPLE_EXIT_MS = 375
+
 /**
  * Android 12's sparkle ripple: AOSP's RippleShader (frameworks/base,
  * graphics/drawable/RippleShader.java, Apache License 2.0), its shader and
@@ -55,8 +61,8 @@ class SparkleRipple {
 
     companion object {
         /** RippleAnimationSession's times: spreading, then fading. */
-        const val ENTER_MS = 450
-        const val EXIT_MS = 375
+        const val ENTER_MS = RIPPLE_ENTER_MS
+        const val EXIT_MS = RIPPLE_EXIT_MS
         /** The noise phase's pace: MAX_NOISE_PHASE over NOISE_ANIMATION_DURATION. */
         const val PHASE_PER_MS = (7000f / 214f) / 7000f
         private const val DENSITY = 2.1f

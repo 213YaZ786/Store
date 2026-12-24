@@ -50,7 +50,7 @@ import com.yaz.store.ui.component.QuietButton
 import com.yaz.store.ui.component.ReadableMinSize
 import com.yaz.store.ui.component.SegmentedGap
 import com.yaz.store.ui.component.entrancePop
-import com.yaz.store.ui.component.segmentedShape
+import com.yaz.store.ui.glass.LocalGlass
 
 /**
  * The Updates section: its title centred on the page (no zone), Update all (or Cancel all while the queue runs) under it, then one
@@ -109,7 +109,7 @@ internal fun UpdatesZone(
                     actions,
                     subtitle = status.entry.description,
                     size = HomeModel.sizeOf(status, details)?.let { Formatter.formatShortFileSize(context, it) },
-                    shape = segmentedShape(index, updates.size),
+                    shape = MaterialTheme.shapes.extraLarge,
                     seen = seen,
                     popKey = "update/${status.entry.packageName}",
                     popIndex = index
@@ -139,7 +139,7 @@ internal fun HomeTitle(title: String, onEgg: (Offset) -> Unit) {
     BasicText(
         title,
         // Bold as the kit's FloatingTop titles (ui/component/FloatingPane.kt: headlineSmall, primary, centred, FontWeight.Bold).
-        style = style.copy(color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold),
+        style = style.copy(color = LocalGlass.current?.headingTint ?: MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold),
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
         autoSize = TextAutoSize.StepBased(minFontSize = ReadableMinSize, maxFontSize = style.fontSize, stepSize = 0.5.sp),

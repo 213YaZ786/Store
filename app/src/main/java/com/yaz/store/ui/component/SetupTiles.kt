@@ -3,7 +3,6 @@ package com.yaz.store.ui.component
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -175,6 +174,12 @@ private fun SetupTileView(tile: SetupTile, nameSize: TextUnit, modifier: Modifie
     // The last reading, shown while the progress leaves.
     val lastProgress = remember { floatArrayOf(0f) }
     if (progress != null) lastProgress[0] = progress
+    // The slot's fade through reads the theme's motion scheme (MotionScheme.expressive() in every app's theme): a small part, both ways
+    // on its fastEffectsSpec.
+    // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive
+    // not ported: MotionScheme's standard(), default and slow specs (the theme is expressive; the check is a small part); the fade in's
+    // 90 ms delay (a spring has no delay)
+    val motionScheme = MaterialTheme.motionScheme
     TileFace(
         nameSize = nameSize,
         icon = tile.icon,
@@ -201,7 +206,7 @@ private fun SetupTileView(tile: SetupTile, nameSize: TextUnit, modifier: Modifie
             AnimatedContent(
                 targetState = if (progress != null) 1 else if (tile.done) 2 else 0,
                 transitionSpec = {
-                    (fadeIn(tween(110, delayMillis = 90)) togetherWith fadeOut(tween(90)))
+                    (fadeIn(motionScheme.fastEffectsSpec()) togetherWith fadeOut(motionScheme.fastEffectsSpec()))
                         .using(SizeTransform(clip = false))
                 },
                 label = "setupBelow"

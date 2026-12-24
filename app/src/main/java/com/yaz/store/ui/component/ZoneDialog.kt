@@ -249,10 +249,17 @@ private fun ZoneAlertContent(
  * iOS's alerts do. The fit is the button's own one line width (maxIntrinsicWidth), so it follows
  * the language, the font scale and the width of the window; words are never cut.
  * Children are the dismiss button, the neutral one when there is one, then the confirm button (stacked: confirm, neutral, dismiss); a confirm alone takes the whole width.
+ * Left-handed ([LocalLeftHanded]), the row is laid the other way round (confirm, neutral, dismiss), the confirm button
+ * on the thumb's side, as FlorisBoard's ImeUi lays its panel before or after the keyboard by OneHandedMode; stacked,
+ * the order is the same for both hands.
+ * https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+ * not ported: ImeUi's keyboard, IME window and OneHandedPanel's sizes (only its rule: an element laid before or after
+ * the others of its row by OneHandedMode START or END)
  */
 @Composable
 private fun ZoneDialogButtons(content: @Composable () -> Unit) {
     val gap = ButtonGap
+    val oneHandedMode = if (LocalLeftHanded.current) OneHandedMode.START else OneHandedMode.END
     Layout(content, Modifier.fillMaxWidth()) { measurables, constraints ->
         val gapPx = gap.roundToPx()
         val width = constraints.maxWidth
@@ -269,8 +276,9 @@ private fun ZoneDialogButtons(content: @Composable () -> Unit) {
             val rowHeight = measurables.maxOfOrNull { it.maxIntrinsicHeight(cell) } ?: 0
             val even = measurables.map { it.measure(Constraints(cell, cell, rowHeight, maxOf(rowHeight, constraints.maxHeight))) }
             val height = even.maxOfOrNull { it.height } ?: 0
+            val row = if (oneHandedMode == OneHandedMode.START) even.asReversed() else even
             layout(width, height) {
-                even.forEachIndexed { index, placeable -> placeable.placeRelative(index * (cell + gapPx), 0) }
+                row.forEachIndexed { index, placeable -> placeable.placeRelative(index * (cell + gapPx), 0) }
             }
         } else {
             // Confirm first, the dismiss button under it.
@@ -339,6 +347,9 @@ private fun TrackCrossWindowBlur(): Boolean {
  * 0.23 by day, 0.56 by night, isLightTheme from the app's own glass.
  * https://raw.githubusercontent.com/Kyant0/AndroidLiquidGlass/kmp/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/destinations/DialogContent.kt#DialogContent
  * not ported: DialogContent (its panel, lens, text and buttons: the dialog's own pane is [dialogGlass])
+ * A dialog opened over another blurs the one under it too: a window's background blur blurs everything behind it, other
+ * windows included (https://source.android.com/docs/core/display/window-blurs). So each dialog's window root is kept on
+ * the decorView's holder in show order, and takes the radius of every dialog shown after it, while that one is there.
  * The dim follows [strength] as GlobalActionsDialogLite.startAnimation sets it each frame
  * (window.setDimAmount(mInitialWindowDimAmount * alpha)).
  * The activity is found as androidx's LocalActivity finds it, the dialog's Context unwrapped ([findOwner]).
@@ -370,14 +381,17 @@ fun BlurBehind(
             if (noWindowAnimation) window.setWindowAnimations(0)
             window.setDimAmount(dimAmountWithBlur * alphaOf(strength()))
         }
-        if (decorView != null) addBlurRadius(decorView, owner, blurPixels * alphaOf(strength()))
-        onDispose { if (decorView != null) removeBlurRadius(decorView, owner) }
+        if (decorView != null) {
+            decorView.blurBehindHolder.addListener(view.rootView)
+            decorView.addPoolingContainerListener(view.rootView, owner, blurPixels * alphaOf(strength()))
+        }
+        onDispose { decorView?.removePoolingContainerListener(view.rootView, owner) }
     }
     androidx.compose.runtime.LaunchedEffect(view, decorView, blur) {
         val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
         androidx.compose.runtime.snapshotFlow { alphaOf(strength()) }.collect { alpha ->
             window?.setDimAmount(dimAmountWithBlur * alpha)
-            if (decorView != null) addBlurRadius(decorView, owner, blurPixels * alpha)
+            decorView?.addPoolingContainerListener(view.rootView, owner, blurPixels * alpha)
         }
     }
 }
@@ -403,13 +417,31 @@ private inline fun <reified T> findOwner(context: android.content.Context): T? {
  * PoolingContainer keeps a view's listeners (PoolingContainerListenerHolder, made by the first getTag that finds none):
  * each [BlurBehind] puts its current radius under a key of its own and takes it out when it leaves. The view is
  * blurred by the largest radius still asked, and its blur is cleared only once none is left, so an inner dialog that
- * closes never takes the outer one's blur with it.
+ * closes never takes the outer one's blur with it. The activity's holder also keeps the dialog windows shown, in order.
+ * Its listeners are the dialog windows, in the order shown, and onRelease walks those shown before one of them.
  * https://raw.githubusercontent.com/androidx/androidx/androidx-main/customview/customview-poolingcontainer/src/main/java/androidx/customview/poolingcontainer/PoolingContainer.kt#PoolingContainerListenerHolder
- * not ported: addListener (its step is addRadius's, a radius under its owner's key), removeListener (removeRadius's)
- * not ported: onRelease (nothing to release: the largest radius is applied at each change)
  */
 internal class BlurBehindHolder {
     private val radii = LinkedHashMap<Any, Float>()
+    private val listeners = ArrayList<android.view.View>()
+
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/customview/customview-poolingcontainer/src/main/java/androidx/customview/poolingcontainer/PoolingContainer.kt#PoolingContainerListenerHolder
+    fun addListener(listener: android.view.View) {
+        listeners.add(listener)
+    }
+
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/customview/customview-poolingcontainer/src/main/java/androidx/customview/poolingcontainer/PoolingContainer.kt#PoolingContainerListenerHolder
+    fun removeListener(listener: android.view.View) {
+        listeners.remove(listener)
+    }
+
+    /** [onRelease] on each dialog window shown before [listener], the newest first. */
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/customview/customview-poolingcontainer/src/main/java/androidx/customview/poolingcontainer/PoolingContainer.kt#PoolingContainerListenerHolder
+    fun onRelease(listener: android.view.View, onRelease: (android.view.View) -> Unit) {
+        for (i in listeners.indexOf(listener) - 1 downTo 0) {
+            onRelease(listeners[i])
+        }
+    }
 
     fun addRadius(owner: Any, radius: Float) {
         radii[owner] = radius
@@ -458,6 +490,22 @@ private fun removeBlurRadius(view: android.view.View, owner: Any) {
     holder.removeRadius(owner)
     blurView(view, holder.radius())
     if (holder.isEmpty()) view.setTag(BlurBehindHolderTag, null)
+}
+
+// [owner]'s radius put on all that lies behind the dialog window [listener]: each dialog window under it, then this
+// view, the activity's decorView, which keeps the listener.
+// https://raw.githubusercontent.com/androidx/androidx/androidx-main/customview/customview-poolingcontainer/src/main/java/androidx/customview/poolingcontainer/PoolingContainer.kt#addPoolingContainerListener
+private fun android.view.View.addPoolingContainerListener(listener: android.view.View, owner: Any, radius: Float) {
+    this.blurBehindHolder.onRelease(listener) { child -> addBlurRadius(child, owner, radius) }
+    addBlurRadius(this, owner, radius)
+}
+
+// The same taken back, and the dialog window [listener] taken off the list.
+// https://raw.githubusercontent.com/androidx/androidx/androidx-main/customview/customview-poolingcontainer/src/main/java/androidx/customview/poolingcontainer/PoolingContainer.kt#removePoolingContainerListener
+private fun android.view.View.removePoolingContainerListener(listener: android.view.View, owner: Any) {
+    this.blurBehindHolder.onRelease(listener) { child -> removeBlurRadius(child, owner) }
+    this.blurBehindHolder.removeListener(listener)
+    removeBlurRadius(this, owner)
 }
 
 /**
@@ -578,7 +626,21 @@ fun DialogNameField(
         requester.requestFocus()
         keyboard?.show()
     }
+    // The floating label is Material's primary, unmeasured on the dialog's translucent pane (4.34 for 4.5 on the muted
+    // words dialog). Its colour is taken by its ratio (ZoneSurface's readableOver) against the worst the pane can lie
+    // on: the strongest content of the screen (onSurface) under BlurBehind's dim, then dialogGlass's tint.
+    // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/OutlinedTextField.kt#OutlinedTextField
+    val glass = LocalGlass.current
+    val scheme = MaterialTheme.colorScheme
+    val pane = scheme.surfaceContainerHigh
+    val ground = if (glass == null || !rememberCrossWindowBlur()) pane else washedGround(
+        scheme.onSurface,
+        Color.Black.copy(alpha = if (glass.dark) 0.56f else 0.23f),
+        pane.copy(alpha = if (glass.dark) 0.62f else 0.72f)
+    )
+    val labelColor = readableOver(ground, scheme.primary, scheme.onPrimaryContainer, LABEL_CONTRAST, third = scheme.onSurface)
     OutlinedTextField(
+        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(focusedLabelColor = labelColor),
         state = state,
         lineLimits = TextFieldLineLimits.SingleLine,
         // Material's OutlinedTextField gives its label slot the animated label style through LocalTextStyle and

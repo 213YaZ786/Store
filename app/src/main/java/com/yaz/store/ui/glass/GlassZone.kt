@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -66,17 +67,23 @@ private class GlassZoneNode(var shape: Shape, var look: GlassLook, var lens: Flo
 
     override fun ContentDrawScope.draw() {
         val outline = shape.createOutline(size, layoutDirection, this)
-        if (look.quiet) {
+        if (look.quiet && !look.liquidZones) {
             // Quiet glass: one flat tint, no shader. The tint is
             // DialogContent's containerColor, Kyant0/AndroidLiquidGlass (Apache-2.0),
             // https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/destinations/DialogContent.kt
             // A zone on the page has nothing recorded behind it to bend (only the floating panes record a
-            // backdrop, see GlassBackdrop), so it keeps the tint alone.
+            // backdrop, see GlassBackdrop), so it keeps the tint alone. With liquidZones the zone takes the
+            // shader below instead: the known ground bent at its edge, under the quiet look's clear tint.
             drawOutline(outline, look.zoneTint)
             drawContent()
             return
         }
-        val zone = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && window.width > 0f && !shaderFailed) {
+        // A RuntimeShader on a software canvas throws (a bitmap capture, a software layer): the plain pane there, as
+        // AOSP's RippleDrawable skips its shader on a canvas that is not hardware accelerated.
+        // https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/main/graphics/java/android/graphics/drawable/RippleDrawable.java#drawPatterned
+        val hardware = drawContext.canvas.nativeCanvas.isHardwareAccelerated
+        // Typed as Shader inside the checked branch, so the RuntimeShader cast (API 33) sits under the check.
+        val zone: android.graphics.Shader? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && hardware && window.width > 0f && !shaderFailed) {
             runCatching { zoneShader(outline) }
                 .onFailure { shaderFailed = true; android.util.Log.w("Glass", "zone shader failed", it) }
                 .getOrNull()

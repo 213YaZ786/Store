@@ -70,11 +70,14 @@ import com.yaz.store.ui.component.BoldButton
 import com.yaz.store.ui.component.LinearWavyProgress
 import com.yaz.store.ui.component.LocalGroupLabelLines
 import com.yaz.store.ui.component.QuietButton
+import com.yaz.store.ui.component.CARD_CONTENT_END
+import com.yaz.store.ui.component.CARD_CONTENT_START
 import com.yaz.store.ui.component.SegmentedGap
 import com.yaz.store.ui.component.ZoneSurface
+import com.yaz.store.ui.component.cardPadding
 import com.yaz.store.ui.component.entrancePop
 import com.yaz.store.ui.component.rememberHaptics
-import com.yaz.store.ui.component.segmentedShape
+import com.yaz.store.ui.glass.LocalGlass
 
 /** What a row does with a tap, kept together so the screen passes one object down. */
 class CardActions(
@@ -87,10 +90,9 @@ class CardActions(
 )
 
 /**
- * A list's heading, always shown, centred on the page (no zone: a title does nothing), then its apps as segmented tiles, alphabetical:
- * each row its own tile, SegmentedGap between them, no lines (androidx material3 ListItemDefaults.segmentedShapes, see
- * ui/component/SegmentedShapes.kt; Android 16 Settings lists look the same). In two columns both lists have a title, so both start at
- * the same height.
+ * A list's heading, always shown, centred on the page (no zone: a title does nothing), then its apps, alphabetical, each on its own
+ * card with the corner and the paddings of every app's list capsule (the kit's ListCapsule), SegmentedGap between them, no lines. In
+ * two columns both lists have a title, so both start at the same height.
  */
 @Composable
 internal fun AppList(
@@ -117,7 +119,7 @@ internal fun AppList(
                     subtitle = status.entry.description,
                     // No version numbers (the user, 2026-10-30): the size of the download, only when an update waits.
                     size = if (status.state == AppState.UPDATE) HomeModel.sizeOf(status, details)?.let { Formatter.formatShortFileSize(context, it) } else null,
-                    shape = segmentedShape(index, sorted.size),
+                    shape = MaterialTheme.shapes.extraLarge,
                     seen = seen,
                     popKey = "row/$title/${status.entry.packageName}",
                     popIndex = index
@@ -139,22 +141,23 @@ internal fun SectionTitle(title: Int, modifier: Modifier = Modifier) {
         style = MaterialTheme.typography.titleLarge,
         // Bold as the kit's titles (FloatingTop, ui/component/FloatingPane.kt).
         fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary,
+        color = LocalGlass.current?.headingTint ?: MaterialTheme.colorScheme.primary,
         textAlign = TextAlign.Center,
         modifier = modifier.fillMaxWidth().padding(top = 6.dp).semantics { heading() }
     )
 }
 
 // The inset of a row's content inside its tile, shared with the orphan row of the queue (HomeScreen.kt) so both start on one line.
-internal val RowSide = 14.dp
-internal val RowVertical = 10.dp
+// The list capsule's own start and its room above and below (the kit's ListCapsule).
+internal val RowSide = CARD_CONTENT_START
+internal val RowVertical = CARD_CONTENT_END
 
 // Where the text of a row starts: the row's side inset, the 56 dp icon and a 12 dp gap.
 private val TextStart = RowSide + 56.dp + 12.dp
 
 /**
  * One app as a tile: icon, name, its words, the update's size when given, the state button on the right; the whole tile is the tap that
- * opens the app's page, so it is its own zone, of [shape] (segmentedShape). Its entrance pop ([seen], [popKey], [popIndex]) and its press
+ * opens the app's page, so it is its own zone, of [shape]. Its entrance pop ([seen], [popKey], [popIndex]) and its press
  * ripple follow that shape (ZoneSurface's clickable Surface clips to it). [below] sits under the row, aligned with the text;
  * [beforeButton] sits just before the button.
  */
@@ -190,7 +193,7 @@ internal fun AppRow(
         Modifier
             .fillMaxWidth()
             .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
-            .padding(horizontal = RowSide, vertical = RowVertical),
+            .padding(cardPadding()),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         // The icon and texts, then the state button, in androidx's FlowRow with two items at most on a line: the first is weighted, so
@@ -251,7 +254,7 @@ internal fun AppRow(
                 if (job != null && failed) {
                     // The plain line in the error colour, no prefix; Copy details copies the technical text at once (GrapheneOS' App Store's
                     // ErrorDialog Copy, feature/home/ErrorDetails.kt), no pane opens.
-                    Text(jobText(context, job), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                    Text(jobText(context, job), style = MaterialTheme.typography.bodyMedium, color = LocalGlass.current?.errorTint ?: MaterialTheme.colorScheme.error)
                     CopyDetailsButton(job)
                 }
                 below?.invoke(this)
@@ -374,7 +377,7 @@ internal fun StateButton(status: AppStatus, job: InstallJob?, actions: CardActio
             Text(
                 jobText(LocalContext.current, job),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
+                color = LocalGlass.current?.errorTint ?: MaterialTheme.colorScheme.error,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -420,7 +423,7 @@ internal fun Progress(job: InstallJob, modifier: Modifier = Modifier) {
                     percent.format(job.progress.coerceIn(0f, 1f).toDouble()),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = LocalGlass.current?.headingTint ?: MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     softWrap = false,
@@ -444,14 +447,14 @@ internal fun Progress(job: InstallJob, modifier: Modifier = Modifier) {
             LinearWavyProgress(
                 progress = { job.progress.coerceIn(0f, 1f) },
                 modifier = Modifier.weight(1f).height(14.dp),
-                color = MaterialTheme.colorScheme.primary,
+                color = LocalGlass.current?.headingTint ?: MaterialTheme.colorScheme.primary,
                 stroke = thick,
                 trackStroke = thick
             )
         } else {
             LinearWavyProgress(
                 modifier = Modifier.weight(1f).height(14.dp),
-                color = MaterialTheme.colorScheme.primary,
+                color = LocalGlass.current?.headingTint ?: MaterialTheme.colorScheme.primary,
                 stroke = thick,
                 trackStroke = thick
             )
