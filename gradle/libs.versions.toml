@@ -17,7 +17,7 @@ composeBom = "2026.12.00"
 navigation = "2.10.2"
 koin = "4.2.2"
 ktor = "3.6.2"
-coil = "3.6.3"
+coil = "3.7.0"
 media3 = "1.11.1"
 # Glide's GIF decoder (pure Java), run only inside the isolated DecoderService.
 gifdecoder = "5.0.10"
