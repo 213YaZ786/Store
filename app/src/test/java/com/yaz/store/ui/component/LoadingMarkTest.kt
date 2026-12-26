@@ -8,20 +8,27 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.yaz.store.ui.theme.AppLightColors
 import com.yaz.store.ui.theme.AppTheme
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import kotlin.math.PI
+import kotlin.math.pow
+import kotlin.math.sqrt
 
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -56,6 +63,21 @@ class LoadingMarkTest {
     fun idleWhenNotRunning() {
         val (first, later) = twoFrames(running = false)
         assertArrayEquals(first, later)
+    }
+
+    // The icon's relief, not a flat shape: the storefront is ivory (229, 224, 218 in the icon, lit from 0.8 to 1.05), and the shaded disc
+    // keeps the plain accent on 0.30 of its pixels, measured on the three pictures, where a flat disc under the storefront keeps it on
+    // 0.76: the limit is half. Its pixels are read as androidx's containsColor reads them, by a range and counted.
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/test-utils/src/androidMain/kotlin/androidx/compose/testutils/ImageAssertions.android.kt#containsColor
+    @Test
+    fun theMarkIsTheIconsRelief() {
+        val (rest, _) = twoFrames(running = false)
+        val colors = rest.map { Color(it) }
+        val disc = (PI * (0.70 * sqrt(rest.size.toDouble()) / 2).pow(2)).toInt()
+        val ivory = colors.count { it.red > 0.7f && it.red < 0.96f && it.red - it.green in 0.01f..0.04f && it.green - it.blue in 0.01f..0.04f }
+        val plain = colors.count { it.toArgb() == AppLightColors.primary.toArgb() }
+        assertTrue("ivory pixels: $ivory of a disc of $disc", ivory > disc / 10)
+        assertTrue("plain accent pixels: $plain of a disc of $disc", plain < disc / 2)
     }
 
     @Test

@@ -1,19 +1,21 @@
 package com.yaz.store.navigation
 
 import android.app.Application
+import android.content.Intent
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotDisplayed
-import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.yaz.store.data.install.ConfirmNotices
 import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertFalse
@@ -26,10 +28,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 
 /**
- * Point 21, predictive back on: the NavHost's own handler takes back while the app's page is open (NavHost's
- * rememberNavHostEventHandler, enabled while its back stack holds more than one entry) and pops to Home; on Home no handler of the
- * app is enabled, so the system takes the gesture (home, with its predictive animation). The real StoreApp in MainActivity's frame
- * (StoreFrame).
+ * Back while a page is over Home, the app's or Settings (PlainBack and the NavHost's own handler, enabled while its back stack holds
+ * more than one entry), pops to Home; on Home no handler of the app is enabled, so the system takes the gesture. What asks for Home or
+ * an app's page while Settings is open leaves no Settings behind. The real StoreApp in MainActivity's frame (StoreFrame).
  * https://github.com/androidx/androidx/blob/androidx-main/navigation/navigation-compose/src/commonMain/kotlin/androidx/navigation/compose/NavHost.kt#NavHost
  * not ported: NavHost's transitions and seeking (the app's own NavHost runs them; this test reads where back leads)
  */
@@ -40,10 +41,13 @@ class StoreBackTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
+    // The package MainActivity hands to StoreApp when Android asks for its details.
+    private var showApp by mutableStateOf<String?>(null)
+
     @Before
     fun start() {
         StoreFrame.start(compose.activity.application, StoreFrame.entries(4))
-        compose.setContent { StoreFrame.AppSurface { StoreApp() } }
+        compose.setContent { StoreFrame.AppSurface { StoreApp(showApp, onShown = { showApp = null }) } }
         compose.mainClock.autoAdvance = false
         waitUntil("the list") { onScreen(hasText("App 01")) }
     }
@@ -55,12 +59,11 @@ class StoreBackTest {
     fun `back from the app's page returns to Home`() {
         compose.onNode(hasText("App 02") and hasClickAction()).performClick()
         settle(1_500)
-        assertFalse("the dock left with Home", onScreen(dockTab))
+        assertFalse("the Settings button left with Home", onScreen(settingsButton))
         assertTrue("the NavHost takes back on the page", hasEnabledBack())
 
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        settle(1_500)
-        assertTrue("Home is back with its dock", onScreen(dockTab))
+        back()
+        assertTrue("Home is back with its Settings button", onScreen(settingsButton))
         compose.onNode(hasText("App 02") and hasClickAction()).assertIsDisplayed()
     }
 
@@ -70,25 +73,86 @@ class StoreBackTest {
         // Also after a round trip to the page and back.
         compose.onNode(hasText("App 03") and hasClickAction()).performClick()
         settle(1_500)
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        settle(1_500)
+        back()
         assertFalse(hasEnabledBack())
     }
 
+    // Settings as Frontr's test opens a post's page and leaves it: what is on screen, who holds back, then back.
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/navigation/FrontrBackTest.kt#FrontrBackTest
     @Test
-    fun `back on Settings brings Apps back first, then nothing is held`() {
-        compose.onNode(dockTab and hasSettings, useUnmergedTree = true).performClick()
+    fun `back on Settings brings Home back first, then nothing is held`() {
+        openSettings()
+        assertTrue("the NavHost takes back on Settings", hasEnabledBack())
+        back()
+        assertHome()
+    }
+
+    // Two touches before the page has come over Home: one Settings page, so one back leaves it.
+    @Test
+    fun `the Settings button touched twice opens one page`() {
+        compose.onNode(settingsButton).performClick()
+        compose.onNode(settingsButton).performClick()
         settle(1_500)
-        compose.onNode(hasText("App 01") and hasClickAction()).assertIsNotDisplayed()
-        assertTrue("Settings' handler brings Apps back", hasEnabledBack())
+        assertFalse(onScreen(hasText("App 01")))
+        back()
+        assertHome()
+    }
+
+    // The guide from Settings opens over Home: closed, it leaves Home, not Settings.
+    @Test
+    fun `the guide from Settings goes back to Home`() {
+        openSettings()
+        compose.onNode(hasText("About") and hasClickAction()).performClick()
+        settle(1_500)
+        compose.onNode(hasText("Guide") and hasClickAction()).performClick()
+        settle(1_500)
+        assertTrue("the guide is open", onScreen(hasContentDescription("Done")))
+        back()
+        assertFalse("the guide is closed", onScreen(hasContentDescription("Done")))
+        assertHome()
+    }
+
+    // A failure notice's tap, the activity's new intent (InstallNotices' EXTRA_HOME), over Settings.
+    @Test
+    fun `a notice's tap over Settings brings Home`() {
+        openSettings()
+        val tap = Intent().putExtra(ConfirmNotices.EXTRA_HOME, true)
+        compose.runOnUiThread { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(compose.activity, tap) }
+        settle(1_500)
+        assertHome()
+    }
+
+    // Android's "App details" over Settings: the app's page, and back from it Home, not Settings.
+    @Test
+    fun `an app's page asked over Settings goes back to Home`() {
+        openSettings()
+        compose.runOnUiThread { showApp = "com.yaz.app03" }
+        settle(1_500)
+        assertTrue("the app's page is open", onScreen(hasText("App 03")))
+        assertFalse("alone: no list behind it", onScreen(hasText("App 01")))
+        back()
+        assertHome()
+    }
+
+    // Home's round button, FloatingAction: its label and its click.
+    private val settingsButton = hasContentDescription("Settings") and hasClickAction()
+
+    private fun openSettings() {
+        compose.onNode(settingsButton).performClick()
+        settle(1_500)
+        assertFalse("Home left", onScreen(hasText("App 01")))
+        assertTrue("Settings' sections are there", onScreen(hasText("Appearance")))
+    }
+
+    private fun back() {
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         settle(1_500)
+    }
+
+    private fun assertHome() {
         compose.onNode(hasText("App 01") and hasClickAction()).assertIsDisplayed()
         assertFalse(hasEnabledBack())
     }
-
-    private val dockTab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
-    private val hasSettings = hasAnyDescendant(hasContentDescription("Settings"))
 
     private fun hasEnabledBack(): Boolean {
         var enabled = false

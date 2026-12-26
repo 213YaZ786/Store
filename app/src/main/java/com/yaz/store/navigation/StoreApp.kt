@@ -8,43 +8,27 @@ package com.yaz.store.navigation
 import android.app.Application
 import android.content.Intent
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.res.vectorResource
-import androidx.compose.ui.unit.dp
 import androidx.core.util.Consumer
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -56,7 +40,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.yaz.store.AppInfoIntent
-import com.yaz.store.R
 import com.yaz.store.data.catalog.Catalog
 import com.yaz.store.data.catalog.Openings
 import com.yaz.store.data.catalog.PackageChanges
@@ -64,35 +47,21 @@ import com.yaz.store.data.install.ConfirmNotices
 import com.yaz.store.data.install.InstallQueue
 import com.yaz.store.data.settings.SettingsStore
 import com.yaz.store.feature.app.AppPageScreen
-import com.yaz.store.feature.home.HomeModel
 import com.yaz.store.feature.home.HomeScreen
 import com.yaz.store.feature.home.HomeViewModel
 import com.yaz.store.feature.settings.SettingsScreen
 import com.yaz.store.feature.setup.SetupScreen
-import com.yaz.store.ui.component.DockClearance
-import com.yaz.store.ui.component.DockItem
-import com.yaz.store.ui.component.FloatingDock
-import com.yaz.store.ui.component.LocalDockPadding
-import com.yaz.store.ui.component.SideDockClearance
 import com.yaz.store.ui.component.StartRevealOverlay
 import com.yaz.store.ui.component.StartRevealState
-import com.yaz.store.ui.component.rememberHaptics
 import com.yaz.store.ui.component.startRevealHole
 import com.yaz.store.ui.glass.LocalGlass
-import com.yaz.store.ui.glass.LocalGlassBackdrop
 import com.yaz.store.ui.glass.glassGround
-import com.yaz.store.ui.glass.glassSource
-import com.yaz.store.ui.glass.rememberGlassBackdrop
-import com.yaz.store.ui.icon.AppIcons
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
-
-/** The dock's places: Apps (Home) and Settings. */
-private const val TABS = 2
 
 object Routes {
     const val HOME = "home"
+    const val SETTINGS = "settings"
     const val APP = "app/{package}"
     fun app(packageName: String) = "app/" + android.net.Uri.encode(packageName)
 }
@@ -102,10 +71,12 @@ object Routes {
  * The guide opens by itself until it was once closed (setupDone), and again from Settings' Guide. Start (Done) closes it
  * and the app opens from the button outward: StartReveal's hole in the guide, its ripple above.
  * https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/navigation/FrontrApp.kt#FrontrApp
- * Its tabs, pager and dock come over as Store's two places (Apps, Settings), its NavHost's scale and fade too.
+ * Its NavHost's scale and fade come over too. Settings is a page of the NavHost opened from Home's round button, as Dialer's:
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/navigation/DialerApp.kt#DialerApp
  * not ported: FrontrApp's update prompt, link sheet, Subreddits' landing, shared transitions and lastTab (Frontr's own screens and
- * settings), the predictive back's shrink of the tabs (Store's PlainBack), clearsPill (Store has no reading column: on the side the
- * pages always clear the dock), Readable (Frontr's reading width: the guide keeps its own 720 dp)
+ * settings), the predictive back's shrink of the tabs (Store's PlainBack), Readable (Frontr's reading width: the guide keeps its
+ * own 720 dp)
+ * not ported: tabs, pager, dock, go, clearsPill (point 33)
  */
 @Composable
 fun StoreApp(showApp: String? = null, onShown: () -> Unit = {}) {
@@ -146,11 +117,6 @@ fun StoreApp(showApp: String? = null, onShown: () -> Unit = {}) {
         }
     }
 
-    // Home and Settings are the two places of the kit's FloatingDock, as Frontr's tabs: a pager under the dock, both kept alive so each
-    // keeps its scroll. Hoisted here so a notice's tap (EXTRA_HOME) and the guide reopened from Settings can bring Apps back.
-    val pager = rememberPagerState { TABS }
-    val scope = rememberCoroutineScope()
-    val haptics = rememberHaptics()
     val state by model.state.collectAsStateWithLifecycle()
 
     // A failure notice's tap brings Home to the front (InstallNotices' EXTRA_HOME), the page or Settings closed: the activity is
@@ -158,10 +124,7 @@ fun StoreApp(showApp: String? = null, onShown: () -> Unit = {}) {
     DisposableEffect(context) {
         val activity: ComponentActivity = context
         val listener = Consumer<Intent> { intent ->
-            if (intent.getBooleanExtra(ConfirmNotices.EXTRA_HOME, false)) {
-                nav.popBackStack(Routes.HOME, inclusive = false)
-                scope.launch { pager.scrollToPage(0) }
-            }
+            if (intent.getBooleanExtra(ConfirmNotices.EXTRA_HOME, false)) nav.popBackStack(Routes.HOME, inclusive = false)
         }
         activity.addOnNewIntentListener(listener)
         onDispose { activity.removeOnNewIntentListener(listener) }
@@ -174,7 +137,6 @@ fun StoreApp(showApp: String? = null, onShown: () -> Unit = {}) {
         val pkgState = AppInfoIntent.pkgState(pkg, state.apps)
         if (pkgState != null) {
             nav.navigate(Routes.app(pkgState)) { popUpTo(Routes.HOME) }
-            scope.launch { pager.scrollToPage(0) }
             onShown()
         } else if (state.loaded && !state.loading) {
             onShown()
@@ -201,76 +163,20 @@ fun StoreApp(showApp: String? = null, onShown: () -> Unit = {}) {
             modifier = Modifier.fillMaxSize()
         ) {
             composable(Routes.HOME) {
-                // Frontr's tabs and dock (FrontrApp: pages, go, the side dock, LocalDockPadding), Store's two places: Apps and Settings.
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val side = WidthClass.of(maxWidth).usesSideDock
-
-                    // FrontrApp's go: https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/navigation/FrontrApp.kt#FrontrApp
-                    // not ported: FrontrApp (its name: StoreApp is its port), show (Frontr's opening of a Reddit link, no link opens in Store)
-                    fun go(index: Int) {
-                        // Firm: moving to another place is taking the whole screen somewhere else.
-                        if (index != pager.currentPage) haptics.firm()
-                        scope.launch {
-                            // On the side, places switch in place, like a navigation rail; at the bottom they slide.
-                            if (side) pager.scrollToPage(index) else pager.animateScrollToPage(index)
-                        }
-                    }
-                    // Back on Settings goes to Apps first, as Frontr's back goes to its first tab.
-                    BackHandler(enabled = pager.currentPage != 0) { go(0) }
-
-                    // The screens draw under the navigation bar, so what sits at their bottom clears it on top of the dock.
-                    val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                    // In glass, the places are recorded as they are drawn, for the dock floating over them to bend them.
-                    val look = LocalGlass.current
-                    val tabsBackdrop = rememberGlassBackdrop()
-                    val tabsSource = if (look != null) Modifier.glassSource(tabsBackdrop, look) else Modifier
-                    val dockBackdrop = tabsBackdrop.takeIf { look != null }
-                    // One Box and one pager on both widths, only their modifiers and the dock's side change.
-                    Box(Modifier.fillMaxSize()) {
-                        // On the side there is no dock at the bottom, only the navigation bar to clear.
-                        CompositionLocalProvider(LocalDockPadding provides if (side) navigationBar else DockClearance + navigationBar) {
-                            HorizontalPager(
-                                state = pager,
-                                // Both stay alive, so switching never reloads or loses the scroll position.
-                                beyondViewportPageCount = TABS - 1,
-                                // With the side dock a sideways swipe would only fight the wide content.
-                                userScrollEnabled = !side,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .then(tabsSource)
-                                    .padding(start = if (side) SideDockClearance else 0.dp)
-                            ) { page ->
-                                when (page) {
-                                    0 -> HomeScreen(model, onPage = { nav.navigate(Routes.app(it)) })
-                                    // The guide again from About, over Apps, so it opens onto Home as on the first launch.
-                                    else -> SettingsScreen(onGuide = {
-                                        scope.launch { pager.scrollToPage(0) }
-                                        showWelcome = true
-                                    })
-                                }
-                            }
-                        }
-                        CompositionLocalProvider(LocalGlassBackdrop provides dockBackdrop) {
-                            FloatingDock(
-                                items = listOf(
-                                    // A dot on Apps while updates wait.
-                                    DockItem(ImageVector.vectorResource(R.drawable.ic_stat_store), stringResource(R.string.apps), dot = HomeModel.updates(state.apps).isNotEmpty()),
-                                    DockItem(AppIcons.Settings, stringResource(R.string.settings))
-                                ),
-                                position = pager.currentPage + pager.currentPageOffsetFraction,
-                                onSelect = ::go,
-                                vertical = side,
-                                modifier = if (side) {
-                                    Modifier.align(Alignment.CenterStart).padding(start = 16.dp)
-                                } else {
-                                    Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp)
-                                }
-                            )
-                        }
-                    }
-                }
+                HomeScreen(
+                    model,
+                    // One Settings page however fast the button is touched.
+                    onOpenSettings = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } },
+                    onPage = { nav.navigate(Routes.app(it)) }
+                )
             }
-            // The app's page opens above both places, without the dock.
+            composable(Routes.SETTINGS) {
+                // The guide again from About, over Home, so it opens onto Home as on the first launch.
+                SettingsScreen(onGuide = {
+                    nav.popBackStack(Routes.HOME, inclusive = false)
+                    showWelcome = true
+                })
+            }
             composable(Routes.APP, arguments = listOf(navArgument("package") { type = NavType.StringType })) { entry ->
                 AppPageScreen(model, entry.arguments?.getString("package").orEmpty(), onBack = { nav.popBackStack() })
             }

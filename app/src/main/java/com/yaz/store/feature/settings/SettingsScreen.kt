@@ -56,7 +56,6 @@ import com.yaz.store.navigation.WidthClass
 import com.yaz.store.ui.component.ChoiceDialog
 import com.yaz.store.ui.component.FloatingFrame
 import com.yaz.store.ui.component.FloatingTop
-import com.yaz.store.ui.component.LocalDockPadding
 import com.yaz.store.ui.component.navigationBarBottom
 import com.yaz.store.ui.component.SettingsActionTile
 import com.yaz.store.ui.component.SettingsFoldedSections
@@ -233,11 +232,9 @@ fun SettingsContent(
     // The window decides: a list and a page side by side from Medium up, as a phone held upright
     // keeps folded sections. The panes take the whole width, so the readable inset is dropped.
     // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsScreen.kt#SettingsContent
-    // not ported: SettingsContent's dockRoom (StoreApp pads the dock's places on the side already), its other sections and dialogs
-    // (Frontr's own settings)
+    // not ported: SettingsContent's dockRoom (point 33), its other sections and dialogs (platform: they set Frontr's own feeds)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = WidthClass.of(maxWidth) != WidthClass.COMPACT
-        val dockPadding = LocalDockPadding.current
         CompositionLocalProvider(LocalReadableInset provides if (wide) 0.dp else LocalReadableInset.current) {
             FloatingFrame(
                 bottom = 0.dp,
@@ -276,8 +273,8 @@ fun SettingsContent(
                             if (list.isNotEmpty()) SettingsTileGrid(list)
                         }
                         Spacer(Modifier.height(24.dp))
-                        // The floating dock covers the bottom: the last section stays above it (the navigation bar alone without it).
-                        Spacer(Modifier.height(maxOf(dockPadding, navigationBarBottom())))
+                        // The last section stays above the navigation bar.
+                        Spacer(Modifier.height(navigationBarBottom()))
                     }
                 }
             }

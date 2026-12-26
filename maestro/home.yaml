@@ -19,7 +19,7 @@ appId: com.yaz.store.debug
     element: "Source code"
 - back
 - assertVisible: "Updates"
-# Settings, from the dock: its three sections, each opened by its tile.
+# Settings, from the round button at the top: its three sections, each opened by its tile.
 - tapOn: "Settings"
 - tapOn: "Updates"
 - assertVisible: "Update in the background"
@@ -31,6 +31,6 @@ appId: com.yaz.store.debug
 - assertVisible: "Guide"
 - scrollUntilVisible:
     element: "Thanks"
-# Back on Settings brings Apps back.
+# Back on Settings brings Home back.
 - back
 - assertVisible: "Update all.*"

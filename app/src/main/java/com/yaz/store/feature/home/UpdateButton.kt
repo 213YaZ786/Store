@@ -1,9 +1,7 @@
 package com.yaz.store.feature.home
 
-// The Update button (Updates rows, Update all, the app page): red glass with a slow glint across it. Sources:
-// - the red glass is Dialer's coloured answer and hang up buttons (our own code, MIT, https://github.com/213YaZ786/Dialer,
-//   app/src/main/java/com/yaz/dialer/feature/call/IncomingChoice.kt, rememberTinted): the same GlassLook copy with zoneTint and floatTint set,
-//   never a change to the shared shader; the tint is the theme's error colour at 0.66, as Dialer's deep glass;
+// The Update button (Updates rows, Update all, the app page): an opaque red with a slow glint across it. Sources:
+// - the red is Dialer's end call button's, its fill and its ink, the same by day and by night (ui/theme/CustomColors.kt);
 // - the glint is the front of Dialer's hang up wave (this app's copies of the panes kit, ui/component/GlassWave.kt, drawGlassWave): a soft
 //   band (no hairline, Suite U19) and Android 12's sparkles in a band along the front (ui/component/SparkleRipple.kt, AOSP's RippleShader),
 //   here from a point left of the button, so the front crosses it once and leaves; no wash behind it;
@@ -61,14 +59,14 @@ import com.yaz.store.ui.component.BoldButton
 import com.yaz.store.ui.component.ReadableMinSize
 import com.yaz.store.ui.component.SparkleRipple
 import com.yaz.store.ui.component.sinkClickable
-import com.yaz.store.ui.glass.GlassLook
 import com.yaz.store.ui.glass.LocalGlass
+import com.yaz.store.ui.theme.hangUpFill
 import kotlinx.coroutines.delay
 import kotlin.math.hypot
 
 /**
- * The button of an update: red glass, shining. Without glass, Material's filled Button in error and onError. Its shape is the kit's
- * pill (ButtonDefaults.outlinedShape), the glass, glint and wave drawn on that shape.
+ * The button of an update: opaque red, shining; with Glass effects off, the same red without the glint. Its shape is the kit's
+ * pill (ButtonDefaults.outlinedShape), the glint and wave drawn on that shape.
  */
 @Composable
 internal fun UpdateButton(
@@ -80,20 +78,15 @@ internal fun UpdateButton(
     // The label's style when the button is not at Material's default size (Home's rows use the Medium size, titleMedium).
     labelStyle: TextStyle? = null
 ) {
-    val glass = LocalGlass.current
-    if (glass == null) {
-        // Glass off: Material's filled Button in the scheme's error and onError (the kit's BoldButton given its colors).
-        val colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)
+    // Material's filled Button in the red's fill and its ink (the kit's BoldButton given its colors), opaque, glass on or off.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/theme/CustomColors.kt#hangUpFill
+    val colors = ButtonDefaults.buttonColors(containerColor = hangUpFill.accent, contentColor = hangUpFill.onAccent)
+    if (LocalGlass.current == null) {
         BoldButton(onClick = onClick, modifier = modifier, filled = true, shape = shape, colors = colors) {
-            UpdateLabel(label, MaterialTheme.colorScheme.onError, labelStyle)
+            UpdateLabel(label, hangUpFill.onAccent, labelStyle)
         }
         return
     }
-    // The theme's error colour; by night its deep container, since the night's error is a pale pink that does not read as red glass.
-    val scheme = MaterialTheme.colorScheme
-    val red = if (glass.dark) scheme.errorContainer else scheme.error
-    val onRed = if (glass.dark) scheme.onErrorContainer else scheme.onError
-    val tinted = remember(glass, red) { tintedLook(glass, red.copy(alpha = if (glass.dark) 0.85f else 0.66f)) }
     val progress = remember { Animatable(0f) }
     var visible by remember { mutableStateOf(false) }
     val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
@@ -112,12 +105,13 @@ internal fun UpdateButton(
         }
     }
     val sparkle = remember { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) SparkleRipple() else null }
-    CompositionLocalProvider(LocalGlass provides tinted) {
+    // No glass under the red: a tint over the page's ground is what turned it pink.
+    CompositionLocalProvider(LocalGlass provides null) {
         BoldButton(
             onClick = onClick,
             shape = shape,
-            // A filled kind in red glass: no outline (the kit's border goes on unfilled buttons only).
-            border = null,
+            filled = true,
+            colors = colors,
             modifier = modifier
                 .onVisibilityChanged(minDurationMs = 0L, minFractionVisible = 0.1f) { visible = it }
                 .drawWithContent {
@@ -128,7 +122,7 @@ internal fun UpdateButton(
                         clipPath(path) { drawGlint(sparkle, p) }
                     }
                 }
-        ) { UpdateLabel(label, onRed, labelStyle) }
+        ) { UpdateLabel(label, hangUpFill.onAccent, labelStyle) }
     }
 }
 
@@ -193,10 +187,6 @@ internal fun rememberGroupFontSize(labels: List<String>, style: TextStyle, textW
         min
     }
 }
-
-/** Dialer's rememberTinted without the remember: the same glass as [look], tinted with [tint] instead of the zone's own fill. */
-private fun tintedLook(look: GlassLook, tint: Color) =
-    GlassLook(look.dark, look.ground, look.halos, zoneTint = tint, floatTint = tint, accentTint = look.accentTint)
 
 /**
  * The front of Dialer's wave (drawGlassWave) from a point left of the button, at [progress] (0 to 1): a soft band of white and the

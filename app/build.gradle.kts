@@ -20,8 +20,8 @@ android {
         applicationId = "com.yaz.store"
         minSdk = 31
         targetSdk = 37
-        versionCode = 20261203
-        versionName = "2026.12.3"
+        versionCode = 20261204
+        versionName = "2026.12.4"
     }
 
     signingConfigs {
@@ -115,6 +115,9 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.graphics.shapes)
     implementation(libs.androidx.navigation.compose)
+    // The red of Update (ui/theme/CustomColors.kt) toned by Hct, as Dialer's build file declares it: MaterialKolor, MIT.
+    // https://raw.githubusercontent.com/jordond/MaterialKolor/main/README.md#Setup
+    implementation(libs.materialkolor.utilities)
 
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.koin.android)

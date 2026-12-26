@@ -3,7 +3,7 @@ package com.yaz.store.feature.home
 // Home: the Updates zone when some app waits, then Installed and Available. Sources:
 // - the frame and its floating glass panes are Files' (YAZ/Files at HEAD, feature/browse/BrowseScreen.kt): FloatingFrame with FloatingTop,
 //   the content running under them; the pull to refresh is the readers' PullRevealBox (ui/component/PullIndicator.kt), on the list and
-//   on the empty and failed states; Settings is the dock's other place (navigation/StoreApp.kt), not a corner action;
+//   on the empty and failed states; Settings is a round action at the top line's end, as on Dialer's tabs;
 // - a failure is one message per state, as Frontr's ErrorPanel on EmptyZone (a title, Try again): no list, the title centred with
 //   Try again; a cached list, the same title as one centred line above it with a round Try again; no banner item, no second sentence;
 // - the lists: GrapheneOS' App Store (MIT, https://github.com/GrapheneOS/AppStore, app/src/main/java/app/grapheneos/apps/ui/MainScreen.kt)
@@ -75,10 +75,10 @@ import com.yaz.store.feature.eggs.StoreEgg
 import com.yaz.store.navigation.WidthClass
 import com.yaz.store.ui.component.BoldIconButton
 import com.yaz.store.ui.component.EmptyZone
+import com.yaz.store.ui.component.FloatingAction
 import com.yaz.store.ui.component.FloatingFrame
 import com.yaz.store.ui.component.FloatingTop
 import com.yaz.store.ui.component.LoadingMark
-import com.yaz.store.ui.component.LocalDockPadding
 import com.yaz.store.ui.component.PageGutter
 import com.yaz.store.ui.component.PullRevealBox
 import com.yaz.store.ui.component.navigationBarBottom
@@ -88,7 +88,7 @@ import com.yaz.store.ui.icon.AppIcons
 import org.koin.compose.koinInject
 
 @Composable
-fun HomeScreen(model: HomeViewModel, onPage: (String) -> Unit) {
+fun HomeScreen(model: HomeViewModel, onOpenSettings: () -> Unit, onPage: (String) -> Unit) {
     val settings: SettingsStore = koinInject()
     val icons: IconStore = koinInject()
     val context = LocalContext.current
@@ -107,6 +107,7 @@ fun HomeScreen(model: HomeViewModel, onPage: (String) -> Unit) {
             onCancelAll = model::cancelAll,
             onOpen = { openApp(context, it) },
             onPage = { onPage(it.entry.packageName) },
+            onOpenSettings = onOpenSettings,
             seen = model.popped
         )
     }
@@ -174,6 +175,7 @@ fun HomeContent(
     onCancelAll: () -> Unit = {},
     onOpen: (AppStatus) -> Unit = {},
     onPage: (AppStatus) -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     seen: MutableSet<String> = remember { mutableSetOf() }
 ) {
     val context = LocalContext.current
@@ -198,26 +200,27 @@ fun HomeContent(
         HomeSection.AVAILABLE -> stringResource(R.string.available_title)
         HomeSection.NONE -> null
     }
-    // The list's bottom room clears the dock floating over it (Frontr's LocalDockPadding: the dock and the navigation bar), else the
-    // navigation bar alone (a test draws Home without the dock).
-    val bottom = maxOf(LocalDockPadding.current, navigationBarBottom())
     FloatingFrame(
-        bottom = bottom,
+        // Nothing floats at the bottom: the list's end clears the navigation bar alone.
+        bottom = navigationBarBottom(),
         scroll = homeList,
         top = {
             // Home's top line is the shared FloatingTop (ui/component/FloatingPane.kt, Files' BrowseScreen.kt frame): the first
-            // section's title centred, nothing in the corners (Settings is the dock's other place, navigation/StoreApp.kt). No "Store"
-            // above it and no state mark: the iOS App Store's account page leads with "Updates", Google Play's "Manage apps & device"
-            // opens on its updates, GrapheneOS' AppStore has a plain toolbar title. The title is HomeTitle (the easter egg's taps).
+            // section's title centred, the way to Settings in the trailing slot as on Dialer's tabs, in every state of the page.
+            // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/main/TabFrame.kt#TabFrame
+            // No "Store" above the title and no state mark: the iOS App Store's account page leads with "Updates", Google Play's
+            // "Manage apps & device" opens on its updates, GrapheneOS' AppStore has a plain toolbar title. The title is HomeTitle
+            // (the easter egg's taps).
             FloatingTop(
                 title = null,
+                trailing = { FloatingAction(AppIcons.Settings, stringResource(R.string.settings), onOpenSettings) },
                 center = firstTitle?.let { text -> { HomeTitle(text) { point -> egg = point } } }
             )
         },
         overlay = { egg?.let { StoreEgg(it) { egg = null } } }
     ) { padding ->
         when {
-            empty && !state.loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingMark(size = 56.dp) }
+            empty && !state.loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingMark(size = 72.dp) }
             // Pull works here too, so an empty or failed list is no dead end (Frontr's TimelineScreen, its failed state in a
             // PullRevealBox): a list, because the pull gesture needs something scrollable.
             empty -> PullRevealBox(

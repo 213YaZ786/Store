@@ -1,4 +1,4 @@
-# The setup guide at the first start (cleared data), seeded by run-home.sh: its three tiles, then Start opens Home with its dock.
+# The setup guide at the first start (cleared data), seeded by run-home.sh: its three tiles, then Start opens Home with its Settings button.
 # Commands from https://docs.maestro.dev/reference/commands-available.
 appId: com.yaz.store.debug
 ---

@@ -1,0 +1,6 @@
+New
+Settings is a round button at the top right. The bar at the bottom is gone, so the list has the whole page.
+The opening picture is the app's icon in relief and moves while the list loads.
+
+Fixes
+Update is a vivid red by day and by night. It looked pink by day.

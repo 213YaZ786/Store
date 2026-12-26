@@ -74,7 +74,7 @@ fun AppPageScreen(model: HomeViewModel, packageName: String, onBack: () -> Unit)
     }
     // While the status is not read yet: the mark, centred, as Home's first load.
     if (status == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingMark(size = 56.dp) }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingMark(size = 72.dp) }
         return
     }
     val actions = remember(model) {

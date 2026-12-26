@@ -26,12 +26,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -228,7 +225,8 @@ class ListingScreenshotTest {
         settle(2_000)
         captureForDevice("4")
 
-        tab(SETTINGS)
+        shown(hasContentDescription(SETTINGS)).performClick()
+        settle(STEP_MILLIS)
         setTheme(ThemeMode.DARK)
         settle(1_500)
         shown(hasText(APPEARANCE)).performClick()
@@ -565,7 +563,7 @@ class ListingScreenshotTest {
         recordOptions = RoborazziOptions.RecordOptions(resizeScale = 1.0)
     )
 
-    // The first node matching that lies whole on the screen: the pager keeps Settings composed beside Apps.
+    // The first node matching that lies whole on the screen.
     private fun shown(matcher: SemanticsMatcher): SemanticsNodeInteraction {
         val node = onScreen(matcher).firstOrNull() ?: error("Nothing on screen matches ${matcher.description}")
         return compose.onNode(SemanticsMatcher("node ${node.id}") { it.id == node.id }, useUnmergedTree = true)
@@ -586,15 +584,6 @@ class ListingScreenshotTest {
     private fun RoboVideoRecorderScope.waitFrames(matcher: SemanticsMatcher) {
         var frames = 0
         while (compose.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() && frames++ < 30) delay(1_000L / DEMO_FPS)
-    }
-
-    // A dock place by a touch on it (FloatingDock's clickable Box, role Tab, its Icon labelled), as a finger opens it.
-    private fun tab(label: String) {
-        compose.onNode(
-            SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab) and hasAnyDescendant(hasContentDescription(label)),
-            useUnmergedTree = true
-        ).performClick()
-        settle(STEP_MILLIS)
     }
 
     // Back, then the clock stepped until the page left is gone from the tree ([gone], one of its texts): its pop transition runs
