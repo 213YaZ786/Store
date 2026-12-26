@@ -24,7 +24,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -60,7 +64,7 @@ class BackgroundUpdateTest {
     private lateinit var scope: CoroutineScope
     private lateinit var backend: Fake
     private lateinit var queue: InstallQueue
-    private val succeeded = Collections.synchronizedList(mutableListOf<String>())
+    private val succeeded = MutableStateFlow<List<String>>(emptyList())
 
     private fun entry(pkg: String) = StoreEntry(
         repo = pkg.substringAfterLast('.'), tag = "v2", packageName = pkg, label = pkg.substringAfterLast('.'), description = "",
@@ -100,7 +104,7 @@ class BackgroundUpdateTest {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         backend = Fake()
         queue = InstallQueue(backend, File(temp.root, "downloads"), scope, ownPackage = self, onSuccess = { job: InstallJob ->
-            if (job.background) succeeded += job.entry.packageName
+            if (job.background) succeeded.update { it + job.entry.packageName }
         })
     }
 
@@ -134,7 +138,7 @@ class BackgroundUpdateTest {
         assertTrue(request.gentle)
         assertEquals(listOf("com.yaz.beta"), rest.map { it.entry.packageName })
         // Waiting for Android: nothing told yet (told when Android answers, UpdatedNotices.onReceive).
-        assertTrue(succeeded.isEmpty())
+        assertTrue(succeeded.value.isEmpty())
     }
 
     @Test
@@ -143,7 +147,7 @@ class BackgroundUpdateTest {
         val rest = run(listOf(status("com.yaz.alpha", installer = "other", owner = self)))
         assertTrue(backend.installs.single().gentle)
         assertEquals(listOf("com.yaz.alpha"), rest.map { it.entry.packageName })
-        assertTrue(succeeded.isEmpty())
+        assertTrue(succeeded.value.isEmpty())
     }
 
     @Test
@@ -161,17 +165,24 @@ class BackgroundUpdateTest {
         backend.outcome = { InstallState.Done(it.packageName) }
         run(listOf(status(self)))
         assertFalse(backend.installs.single().gentle)
-        assertEquals(listOf(self), succeeded)
+        // The queue ends the job before it tells it: the notice is waited for.
+        assertEquals(listOf(self), runBlocking { withTimeout(10_000) { succeeded.first { it.isNotEmpty() } } })
     }
 
     @Test
     fun `an update the person starts is committed at once`() {
         backend.outcome = { InstallState.Done(it.packageName) }
         queue.enqueue(entry("com.yaz.alpha"))
-        runBlocking { withTimeout(10_000) { queue.jobs.first { list -> list.any { !it.step.active } } } }
+        runBlocking {
+            withTimeout(10_000) {
+                queue.jobs.first { list -> list.any { !it.step.active } }
+                // Joined: a notice would come after the job's end.
+                scope.coroutineContext.job.children.toList().joinAll()
+            }
+        }
         assertFalse(backend.installs.single().gentle)
         // A person's own install is not told by a notice (GrapheneOS: only a request not user initiated).
-        assertTrue(succeeded.isEmpty())
+        assertTrue(succeeded.value.isEmpty())
     }
 
     @Test
