@@ -1,0 +1,6 @@
+New
+The background and the list cards are now the same in all our apps.
+
+Fixes
+Android 12: the version of an installed app is read correctly.
+Notices are sent only when notifications are allowed.
